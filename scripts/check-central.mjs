@@ -1,0 +1,147 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {fixture,sandboxEnv} from './test-database.mjs';
+import {GET,POST} from '../app/api/work/route.ts';
+import {defaults} from '../lib/settings.ts';
+import {knowledge,createConversation,message} from '../lib/demo.ts';
+import {proposal,categories} from '../lib/knowledge.ts';
+import {modelAnswer} from '../lib/server/openai.ts';
+
+test('Centrale API met werkelijke PostgreSQL-tabellen en transacties',async t=>{
+ const fx=await fixture();t.after(()=>fx.close());Object.assign(process.env,sandboxEnv(fx.url));
+ const origin=process.env.APP_ORIGIN;
+ const make=()=>({cookies:{},scope:'visitor'});
+ async function call(user,b,upload=false,otherOrigin=origin){
+  const headers={'Content-Type':'application/json',origin:otherOrigin,cookie:Object.entries(user.cookies).map(([k,v])=>k+'='+v).join('; ')};
+  const url=origin+'/api/work?scope='+user.scope+(upload?'&import=1':'');
+  const r=b?await POST(new Request(url,{method:'POST',headers,body:JSON.stringify({scope:user.scope,key:crypto.randomUUID(),...b})})):await GET(new Request(url,{headers}));
+  for(const v of r.headers.getSetCookie()){const [name,value]=v.split(';')[0].split('=');user.cookies[name]=value;}
+  return {status:r.status,body:await r.json()};
+ }
+ async function ok(user,b,upload=false){const r=await call(user,b,upload);assert.equal(r.status,200,JSON.stringify(r.body));return r.body;}
+ const visitor=make(),other=make(),agent=make(),boss=make();
+ const login=async(u,role)=>{u.scope='staff';return call(u,{action:'login',email:role+'@example.org',password:'fixture'});};
+ let id,otherId,entry;
+ await t.test('SQL-installatie is herhaalbaar; seeds bevatten alle 18 items en de oorspronkelijke statussen',async()=>{
+  for(const f of ['01-schema','02-seed'])await fx.db.exec(await readFile(new URL('../supabase/'+f+'.sql',import.meta.url),'utf8'));
+  const grant=await readFile(new URL('../supabase/03-medewerker.sql',import.meta.url),'utf8');
+  await assert.rejects(fx.db.exec(grant),/Geen account/);
+  await fx.db.exec(grant.replace('vul-hier-je-eigen-mailadres-in','beheerder@example.org').replace("'Kevin'","'Test beheerder'"));
+  const rows=(await fx.db.query('select item from jdo.knowledge order by id')).rows.map(r=>r.item);
+  assert.deepEqual(rows,[...knowledge].sort((a,b)=>a.id<b.id?-1:1));
+  const rights=(await fx.db.query("select has_schema_privilege('anon','jdo','usage') public_schema,has_function_privilege('authenticated','public.jdo_catalog(boolean)','execute') direct_rpc,(select bool_and(relrowsecurity) from pg_class where relnamespace='jdo'::regnamespace and relkind='r') rls")).rows[0];
+  assert.deepEqual(rights,{public_schema:false,direct_rpc:false,rls:true});
+ });
+ await t.test('Medewerkerslogin en bevoegdheden; bezoekers hebben alleen hun eigen sessie',async()=>{
+  assert.equal((await call({...make(),scope:'staff'})).status,401);
+  assert.equal((await login(make(),'guest')).status,403);
+  assert.equal((await login(agent,'agent')).status,200);assert.equal((await login(boss,'beheerder')).status,200);
+  assert.equal((await ok(boss)).staff.role,'beheerder');
+  assert.equal((await call(agent,{action:'settings',version:1,settings:defaults})).status,403);
+  assert.equal((await call(boss,{action:'ai',enabled:true,version:1},false,'https://example.org')).status,403);
+  await ok(visitor);await ok(other);
+  id=(await ok(visitor,{action:'init'})).active;otherId=(await ok(other,{action:'init'})).active;assert.notEqual(id,otherId);
+  assert.deepEqual((await ok(visitor)).conversations.map(c=>c.id),[id]);
+  assert.equal((await call(other,{action:'send',id,text:'Hoi'})).status,404);
+  assert.equal((await call(visitor,{action:'take',id})).status,403);
+  assert.equal((await ok(visitor)).kb.length,0);
+ });
+ await t.test('Centrale instellingen, vaste regels, transacties, WhatsApp, boeking en feedback',async()=>{
+  const s=await ok(boss);await ok(boss,{action:'settings',version:s.version,settings:{...s.settings,delay:0,model:'gpt-4.1-nano'}});
+  assert.equal((await ok(other)).settings.delay,0);
+  assert.equal((await call(boss,{action:'settings',version:s.version,settings:s.settings})).status,409);
+  const key=crypto.randomUUID();for(let i=0;i<2;i++)await ok(visitor,{action:'send',key,id,text:'Hoe plan ik een voorbeeldafspraak?'});
+  let c=(await ok(visitor)).conversations[0];assert.equal(c.messages.filter(m=>m.id===key).length,1);assert.match(c.messages.at(-1).text,/voorbeeldmoment/);
+  await ok(visitor,{action:'vote',id,messageId:c.messages.at(-1).id,feedback:'up'});
+  await ok(visitor,{action:'channel',id,channel:'whatsapp'});await ok(visitor,{action:'book',id,slot:'Dinsdag · 10:00',name:'Eva',email:'eva@example.org'});
+  c=(await ok(visitor)).conversations[0];assert.equal(c.channel,'whatsapp');assert.equal(c.stage,'Advies gepland');assert.ok(c.messages.some(m=>m.feedback==='up'));
+  const demo=(await ok(boss,{action:'init',id:crypto.randomUUID(),scenario:'nieuw'})).active;
+  await ok(boss,{action:'follow',id:demo});assert.equal((await ok(boss)).conversations.find(x=>x.id===demo).followedUp,true);
+  assert.equal((await call(boss,{action:'send',id,text:'Klanttekst'})).status,403);
+ });
+ await t.test('Overname, notities, taken, concept uit een medewerkersantwoord en publicatie',async()=>{
+  await ok(visitor,{action:'send',id,text:'Hoe open ik de testkluis?'});await ok(visitor,{action:'handoff',id});await ok(agent,{action:'take',id});
+  await ok(agent,{action:'note',id,previous:'',text:'Interne notitie'});await ok(agent,{action:'task',id,done:true});
+  assert.equal((await call(agent,{action:'note',id,previous:'',text:'Oude versie'})).status,409);
+  await ok(agent,{action:'reply',id,text:'Hoi Eva, de fictieve testkluis opent met de testkaart.'});
+  let c=(await ok(agent)).conversations.find(x=>x.id===id);
+  entry=proposal(c,c.messages.at(-1).id);assert.doesNotMatch(entry.body,/Eva/);entry.body='De fictieve testkluis opent met de testkaart.';entry.source='Gecontroleerde testbron';entry.keywords=['testkluis'];
+  let cat=await ok(agent);await ok(agent,{action:'draft',version:cat.version,item:entry});
+  await ok(other,{action:'send',id:otherId,text:'Hoe open ik de testkluis?'});assert.doesNotMatch((await ok(other)).conversations[0].messages.at(-1).text,/testkaart/);
+  cat=await ok(agent);assert.equal((await call(agent,{action:'approve',itemId:entry.id,version:cat.version,checked:true})).status,403);
+  await ok(boss,{action:'approve',itemId:entry.id,version:cat.version,checked:true,official:true});
+  await ok(other,{action:'send',id:otherId,text:'Hoe open ik de testkluis en wat kost het?'});assert.match((await ok(other)).conversations[0].messages.at(-1).text,/testkaart.*geen bevestigd/s);
+  const n=c.messages.length;await ok(visitor,{action:'send',id,text:'Dankjewel'});c=(await ok(visitor)).conversations[0];assert.equal(c.messages.length,n+1);assert.equal(c.note,'');assert.equal(c.taskDone,false);
+ });
+ await t.test('Een lopende automatische reactie wordt bij overname niet meer opgeslagen',async()=>{
+  const cat=await ok(boss);await ok(boss,{action:'settings',version:cat.version,settings:{...cat.settings,delay:.35}});
+  const req=ok(other,{action:'send',id:otherId,text:'Hoe open ik de testkluis?'});
+  for(let i=0;i<30;i++){if((await fx.db.query('select pending from jdo.conversations where id=$1',[otherId])).rows[0].pending)break;await new Promise(r=>setTimeout(r,5));}
+  await ok(agent,{action:'take',id:otherId});await req;
+  assert.equal((await ok(other)).conversations[0].messages.at(-1).role,'system');
+ });
+ await t.test('Na onderbreking haalt de bezoeker hetzelfde reeds bewaarde bericht opnieuw op',async()=>{
+  const who=make();await ok(who);
+  const chat=(await ok(who,{action:'init'})).active;
+  const key=crypto.randomUUID(),text='Hoe plan ik een voorbeeldafspraak?';
+  const m={...message('user',text),id:key};
+  await fx.db.query('insert into jdo.messages(conversation_id,id,role,item) values($1,$2,$3,$4::jsonb)',[chat,key,'user',JSON.stringify(m)]);
+  await fx.db.query('update jdo.conversations set pending=$2::jsonb where id=$1',[chat,JSON.stringify({id:key,at:Date.now()-40000})]);
+  assert.equal((await ok(who)).conversations[0].pendingTurn.id,key);
+  assert.equal((await call(who,{action:'send',id:chat,text:'Andere vraag'})).status,409);
+  await ok(who,{action:'send',id:chat,key,text:'Andere tekst bij herhaling'});
+  const c=(await ok(who)).conversations[0];assert.equal(c.pendingTurn,null);assert.equal(c.messages.filter(x=>x.id===key).length,1);assert.match(c.messages.at(-1).text,/voorbeeldmoment/);
+ });
+ await t.test('Echte appselectie met nagebootste OpenAI, inclusief de terugval bij een bereikte daglimiet',async t=>{
+  const network=globalThis.fetch.bind(globalThis);
+  process.env.OPENAI_API_KEY='fixture-only';process.env.OPENAI_DAILY_LIMIT='1';
+  t.after(()=>{process.env.OPENAI_API_KEY='';process.env.OPENAI_DAILY_LIMIT='0';});
+  const sent=[];
+  t.mock.method(globalThis,'fetch',async(url,opts)=>{
+   if(!String(url).startsWith('https://api.openai.com/'))return network(url,opts);
+   if(String(url).includes('/v1/models/'))return Response.json({id:'gpt-4.1-nano'});
+   sent.push(JSON.parse(opts.body));return Response.json({output:[{type:'message',content:[{type:'output_text',text:JSON.stringify({selections:[{part:0,ids:['demo-afspraak']}]})}]}]});
+  });
+  const cat=await ok(boss);await ok(boss,{action:'ai',enabled:true,version:cat.version});
+  const who=make();await ok(who);const chat=(await ok(who,{action:'init'})).active;
+  const text='Hoe plan ik een voorbeeldafspraak?';await ok(who,{action:'send',id:chat,text});
+  assert.equal((await ok(who)).conversations[0].messages.at(-1).source,'AI · JDO-kennisbank');assert.equal(sent[0].model,'gpt-4.1-nano');
+  await ok(who,{action:'send',id:chat,text});assert.match((await ok(who)).conversations[0].messages.at(-1).source,/Vaste regels/);assert.equal(sent.length,1);
+  await ok(boss,{action:'ai',enabled:false,version:(await ok(boss)).version});
+ });
+ await t.test('Migratie vergelijkt vóór schrijven, bewaart wijzigingen en kan herhaald worden',async()=>{
+  const c=createConversation();c.note='Te migreren';c.messages.push(message('user','Oude vraag?'));c.taskDone=true;
+  const raw=JSON.stringify({version:2,categories,kb:knowledge.map(k=>k.id==='prijs'?{...k,body:'Eigen oude demo-invoer.'}:k),settings:{...defaults,delay:3},conversations:[c],active:c.id});
+  const data={action:'import',raw,replaceSeed:true};assert.equal((await call(agent,data,true)).status,403);
+  let report=await ok(boss,data,true);assert.ok(report.report.some(r=>r.id==='prijs'&&r.result.startsWith('Vervangt')));assert.ok(report.report.some(r=>r.type==='Instellingen'&&r.result.startsWith('Conflict')));
+  assert.ok(!(await ok(boss)).conversations.some(x=>x.id===c.id));
+  await ok(boss,{...data,token:report.token},true);report=await ok(boss,data,true);assert.equal(report.report.find(r=>r.id===c.id).result,'Gelijk');
+  await ok(boss,{...data,token:report.token},true);const state=await ok(boss);assert.equal(state.conversations.filter(x=>x.id===c.id).length,1);assert.equal(state.conversations.find(x=>x.id===c.id).note,'Te migreren');
+  assert.equal(state.settings.delay,.35);assert.ok(!JSON.stringify(await ok(visitor)).includes('Te migreren'));
+  const imported=state.conversations.find(x=>x.id===c.id);await ok(boss,{action:'erase',id:c.id,revision:imported.revision});
+  const n=(await fx.db.query('select count(*)::int n from jdo.messages where conversation_id=$1',[c.id])).rows[0].n;assert.equal(n,0);
+ });
+ await t.test('Bewaartermijn, ingetrokken rol en melding bij onbereikbare opslag',async t=>{
+  assert.equal((await call(boss,{action:'retention'})).status,400);
+  process.env.RETENTION_DAYS='30';t.after(()=>{delete process.env.RETENTION_DAYS;});
+  const demo=(await ok(boss,{action:'init',id:crypto.randomUUID()})).active;
+  await fx.db.query("update jdo.conversations set updated_at=now()-interval '31 days' where id=$1",[demo]);
+  assert.equal((await ok(boss,{action:'retention'})).deleted,1);
+  assert.ok(!(await ok(boss)).conversations.some(c=>c.id===demo));
+  await fx.db.query("delete from jdo.staff where role='agent'");assert.equal((await call(agent)).status,403);
+  const mock=t.mock.method(globalThis,'fetch',async()=>{throw Error('Fictief offline');});
+  const unavailable=await call(visitor);assert.equal(unavailable.status,503);assert.match(unavailable.body.error,/tijdelijk onbereikbaar/);mock.mock.restore();
+ });
+ await t.test('Kostenlimiet wordt in PostgreSQL atomair afgedwongen',async()=>{
+  const first=await fx.db.query("select public.jdo_limit('test',86400,1) ok");const again=await fx.db.query("select public.jdo_limit('test',86400,1) ok");assert.equal(first.rows[0].ok,true);assert.equal(again.rows[0].ok,false);
+ });
+});
+test('OpenAI-mock gebruikt geselecteerd model, gemaskeerde context en alleen teruggegeven bron-ID’s',async t=>{
+ const c=createConversation();c.note='privénotitie';c.profile.name='Eva';c.messages.push(message('user','Eva mailt eva@example.org over de testkluis.'));
+ const k={...knowledge.at(-1),id:'demo',body:'Testantwoord.'};let sent;
+ const mock=t.mock.method(globalThis,'fetch',async(u,o)=>{assert.equal(u,'https://api.openai.com/v1/responses');sent=JSON.parse(o.body);return Response.json({output:[{type:'message',content:[{type:'output_text',text:JSON.stringify({selections:[{part:0,ids:['demo']}]})}]}]});});
+ const r=await modelAnswer(c,['Hoe werkt het?'],[k],{...defaults,model:'gpt-4.1-nano'});assert.equal(r.text,'Testantwoord.');assert.equal(sent.model,'gpt-4.1-nano');assert.doesNotMatch(sent.input,/Eva|eva@example|privénotitie/);assert.equal(sent.store,false);
+ mock.mock.mockImplementation(async()=>new Response('',{status:429}));await assert.rejects(modelAnswer(c,['Test?'],[k],defaults),/limiet/);
+});
+

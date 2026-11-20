@@ -1,0 +1,24 @@
+services:
+  - type: web
+    name: jdo-academy
+    runtime: node
+    plan: free
+    region: frankfurt
+    buildCommand: npx --yes pnpm@11.25.0 install --frozen-lockfile --prod=false && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    autoDeployTrigger: "off"
+    envVars:
+      - key: NODE_VERSION
+        value: 24.22.3
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_PUBLISHABLE_KEY
+        sync: false
+      - key: SUPABASE_SECRET_KEY
+        sync: false
+      - key: OPENAI_DAILY_LIMIT
+        value: "0"
+      - key: NEXT_TELEMETRY_DISABLED
+        value: "1"
+

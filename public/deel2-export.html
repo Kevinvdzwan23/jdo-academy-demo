@@ -1,0 +1,10 @@
+<!doctype html><html lang="nl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'; form-action 'none'"><title>JDO Academy · Export deel 2</title><style>body{background:#f1f1ee;color:#191b1e;font:1rem/1.6 system-ui;margin:8vh auto;max-width:38rem;padding:1rem}button{background:#25231f;color:white;border:0;border-radius:.45rem;padding:.7rem 1rem;font:inherit}strong{letter-spacing:.12em}</style></head><body><strong>JDO ACADEMY</strong><h1>Gegevens uit deel 2 exporteren</h1><p>Gebruik dezelfde browser, hetzelfde adres en dezelfde poort als bij deel 2. Het bestand kan klantgegevens en interne notities bevatten. Bewaar het privé.</p><button id="save">Download lokale JSON-export</button><p id="status" role="status"></p><script>
+document.querySelector('#save').onclick=()=>{const status=document.querySelector('#status');try{
+const raw=localStorage.getItem('jdo-academy:demo:v2');
+if(!raw){status.textContent='Geen deel 2-gegevens op dit browseradres gevonden.';return;}
+const d=JSON.parse(raw);if(d.version!==2 || !Array.isArray(d.kb)||!Array.isArray(d.conversations))throw Error();
+const url=URL.createObjectURL(new Blob([raw],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='jdo-deel2-prive-export.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);
+status.textContent='Export gestart met '+d.kb.length+' kennisbankitems en '+d.conversations.length+' gesprekken. De oorspronkelijke gegevens blijven bewaard.';
+}catch{status.textContent='De browseropslag kan niet worden gelezen.';}};
+</script></body></html>
+

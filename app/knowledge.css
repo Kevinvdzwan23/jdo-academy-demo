@@ -1,0 +1,41 @@
+/* Additions to the v4 staff workspace. The visitor page and graph retain their original styles. */
+.kb-toolbar,.kb-card-actions,.kb-meta {display:flex;align-items:center;gap:.65rem;flex-wrap:wrap}
+.kb-toolbar {margin:1.2rem 0 .65rem}
+.kb-toolbar .kb-search {display:flex;align-items:center;gap:.45rem;flex:1 1 220px;min-width:0}
+.kb-toolbar input,.kb-toolbar select,.kb-search,.kb-fields input:not([type=checkbox]):not([type=range]),.kb-fields textarea,.kb-fields select {
+  border:1px solid #d9d3c9;border-radius:7px;background:#fff;color:#282624;font:inherit;padding:.62rem .7rem;min-width:0}
+.kb-search input {width:100%;border:0;padding:0}
+.kb-toolbar select,.kb-search,.settings-panel,.kb-dialog {font-size:.87rem}
+.kb-count,.kb-help,.kb-review small,.kb-fields small,.kb-card small {font-size:.8rem;color:#605b55;line-height:1.55}
+.kb-count {margin:0 0 1rem}
+.knowledge-card.kb-card {display:flex;flex-direction:column;align-items:stretch;gap:.65rem;overflow-wrap:anywhere}
+.knowledge-card.kb-card h2 {line-height:1.35}
+.knowledge-card.kb-card footer {margin-top:auto}
+.knowledge-card .kb-meta {justify-content:flex-start;font-size:.74rem;color:#71695d}
+.kb-status {border-radius:15px;background:#eee9e0;color:#544a39;padding:.12rem .55rem;font-weight:600}
+.s-goedgekeurd {background:#e2ebe2;color:#315642}.s-verouderd,.s-afgewezen {background:#f3e7e3;color:#70483b}
+.kb-link,.kb-suggest {font-size:.78rem;color:#70593e;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+.kb-suggest {margin:.25rem 0;align-self:flex-start}
+.kb-fields,.kb-review,.kb-check {display:grid;gap:.8rem;min-width:0}
+.kb-fields label {display:grid;gap:.35rem;font-weight:500}
+.kb-fields input,.kb-fields select,.kb-fields textarea {width:100%;font-weight:400}
+.kb-fields textarea {resize:vertical}.kb-fields input[type=range] {accent-color:#8a7253}
+.kb-fields button {justify-self:start}
+.kb-fields h2 {font-size:1.1rem;font-weight:600;margin-top:.4rem}
+.settings-panel {max-width:720px;padding:clamp(1rem,3vw,1.8rem);background:#fff;border:1px solid #e1dbd2;border-radius:12px}
+.settings-panel output {font-size:.85rem;font-weight:400}
+.kb-dialog {max-height:88dvh;overflow-y:auto;overscroll-behavior:contain}
+.kb-check {background:#f5f2ed;padding:.8rem;border-radius:6px;gap:.25rem;font-size:.8rem}
+.kb-check summary {cursor:pointer}.kb-check details p,.kb-review p {white-space:pre-wrap}
+.kb-check-label,.kb-fields .kb-check-label {display:flex;align-items:flex-start;gap:.55rem;font-size:.84rem}
+.kb-check-label input,.kb-fields .kb-check-label input {width:auto;flex:none;margin-top:.2rem;accent-color:#8a7253}
+.storage-warning {position:fixed;bottom:8px;left:8px;max-width:min(80vw,570px);z-index:99;background:#fff3d4;color:#704f15;padding:.65rem;border-radius:6px}
+.bubble p,.staff-bubble p {white-space:pre-line}
+@media(max-width:600px){.kb-toolbar select {max-width:100%;flex:1}.kb-toolbar .kb-search{flex-basis:100%}.kb-dialog{padding:1rem}.kb-toolbar .button{font-size:.78rem}}
+
+
+.access-wrap {min-height:100dvh;display:grid;place-content:center;background:#f1f1ee;padding:1.5rem}
+.access-wrap form {width:min(88vw,26rem)}
+.sync-error {position:relative;z-index:5;background:#fff3d4;color:#59401a;padding:.8rem;text-align:center}
+.sync-error button {text-decoration:underline}
+.settings-panel + .settings-panel {margin-top:1.25rem}
