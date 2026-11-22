@@ -42,3 +42,14 @@ test('Stijl, overdrachtswoorden en onbekend-bericht hebben effect',()=>{
   assert.match(r.text,/Dank voor uw vraag.*Ons testantwoord ontbreekt/);assert.equal(r.handoff,'waiting');
   assert.match(chat('Wat kost het?',undefined,kb,{...s,style:'Informeel'}).text,/^Zeker!/);
 });
+
+test('Gespreksduur hoort alleen bij de juiste activiteit en vraag',()=>{
+  const duration=record('duur-voorbeeld','Hoe lang duurt een adviesgesprek?',
+    'Een adviesgesprek met Marian duurt 30 tot 45 minuten.',['opleiding','kosten','gesprek','advies','duur']);
+  const c=createConversation();c.messages.push(message('user','Ik wil een adviesgesprek.'));
+  const kb=[duration,...knowledge];
+  for(const question of ['Hoe lang duurt de opleiding?', 'Wat kost het gesprek?', 'Waar vindt het gesprek plaats?', 'Welke materialen heb ik nodig?']){
+    assert.doesNotMatch(chat(question,c,kb).text,/Marian|45 minuten/);
+  }
+  assert.match(chat('Hoelang duurt het adviesgesprek?',c,kb).text,/45 minuten/);
+});

@@ -101,7 +101,7 @@ test('Centrale API met werkelijke PostgreSQL-tabellen en transacties',async t=>{
   t.mock.method(globalThis,'fetch',async(url,opts)=>{
    if(!String(url).startsWith('https://api.openai.com/'))return network(url,opts);
    if(String(url).includes('/v1/models/'))return Response.json({id:'gpt-4.1-nano'});
-   sent.push(JSON.parse(opts.body));return Response.json({output:[{type:'message',content:[{type:'output_text',text:JSON.stringify({selections:[{part:0,ids:['demo-afspraak']}]})}]}]});
+   sent.push(JSON.parse(opts.body));return Response.json({output:[{type:'message',content:[{type:'output_text',text:JSON.stringify({selections:[{part:0,answer:'Kies een voorbeeldmoment via de knop onderaan de chat.',evidence:[{id:'demo-afspraak',quote:knowledge.at(-1).body}]}]})}]}]});
   });
   const cat=await ok(boss);await ok(boss,{action:'ai',enabled:true,version:cat.version});
   const who=make();await ok(who);const chat=(await ok(who,{action:'init'})).active;
@@ -140,8 +140,27 @@ test('Centrale API met werkelijke PostgreSQL-tabellen en transacties',async t=>{
 test('OpenAI-mock gebruikt geselecteerd model, gemaskeerde context en alleen teruggegeven bron-ID’s',async t=>{
  const c=createConversation();c.note='privénotitie';c.profile.name='Eva';c.messages.push(message('user','Eva mailt eva@example.org over de testkluis.'));
  const k={...knowledge.at(-1),id:'demo',body:'Testantwoord.'};let sent;
- const mock=t.mock.method(globalThis,'fetch',async(u,o)=>{assert.equal(u,'https://api.openai.com/v1/responses');sent=JSON.parse(o.body);return Response.json({output:[{type:'message',content:[{type:'output_text',text:JSON.stringify({selections:[{part:0,ids:['demo']}]})}]}]});});
- const r=await modelAnswer(c,['Hoe werkt het?'],[k],{...defaults,model:'gpt-4.1-nano'});assert.equal(r.text,'Testantwoord.');assert.equal(sent.model,'gpt-4.1-nano');assert.doesNotMatch(sent.input,/Eva|eva@example|privénotitie/);assert.equal(sent.store,false);
+ const mock=t.mock.method(globalThis,'fetch',async(u,o)=>{assert.equal(u,'https://api.openai.com/v1/responses');sent=JSON.parse(o.body);return Response.json({output:[{type:'message',content:[{type:'output_text',text:JSON.stringify({selections:[{part:0,answer:'Dit is een test.',evidence:[{id:'demo',quote:'Testantwoord.'}]}]})}]}]});});
+ const r=await modelAnswer(c,['Hoe werkt het?'],[k],{...defaults,model:'gpt-4.1-nano'});assert.equal(r.text,'Dit is een test.');assert.equal(sent.model,'gpt-4.1-nano');assert.doesNotMatch(sent.input,/Eva|eva@example|privénotitie/);assert.equal(sent.store,false);
  mock.mock.mockImplementation(async()=>new Response('',{status:429}));await assert.rejects(modelAnswer(c,['Test?'],[k],defaults),/limiet/);
 });
 
+
+test('AI formuleert per deelvraag en laat irrelevante duur, ontbrekende bronnen en verzonnen bedragen weg',async t=>{
+ const c=createConversation();c.messages.push(message('user','Hoe lang duurt de opleiding?'));
+ const duration={...knowledge.at(-1),id:'d',title:'Duur van een adviesgesprek',body:'Een adviesgesprek met Marian duurt 30 tot 45 minuten.'};
+ const slot={...duration,id:'b',title:'Afspraak boeken',body:'Boeken kan via de knop in de chat.'};
+ let rows=[];
+ t.mock.method(globalThis,'fetch',async()=>Response.json({output:[{type:'message',content:[{type:'output_text',text:JSON.stringify({selections:rows})}]}]}));
+ const durationRow={part:0,answer:'Reken op 30 tot 45 minuten.',evidence:[{id:'d',quote:duration.body}]};
+ rows=[durationRow];
+ assert.equal((await modelAnswer(c,['Hoe lang duurt de opleiding?'],[duration],defaults)).text,defaults.missing);
+ const positive=await modelAnswer(c,['Hoe lang duurt het adviesgesprek?'],[duration],defaults);
+ assert.equal(positive.text,durationRow.answer);
+ rows=[{part:0,answer:'Gebruik de chatknop om te boeken.',evidence:[{id:'b',quote:slot.body}]},
+       {part:1,answer:'Dat kost €150.',evidence:[{id:'b',quote:slot.body}]}];
+ const mixed=await modelAnswer(c,['Hoe boek ik?','Wat kost dit?'],[duration,slot],defaults);
+ assert.match(mixed.text,/Gebruik de chatknop/);assert.match(mixed.text,/geen bevestigd/);assert.doesNotMatch(mixed.text,/150|Marian|minuten/);
+ rows=[{...durationRow,evidence:[{id:'d',quote:'Dit citaat ontbreekt.'}]}];
+ assert.equal((await modelAnswer(c,['Hoe lang duurt het gesprek?'],[duration],defaults)).text,defaults.missing);
+});

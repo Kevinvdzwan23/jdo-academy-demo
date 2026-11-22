@@ -17,7 +17,7 @@ Website met chat rechtsonder en een afgeschermd medewerkerspaneel. Deze versie b
 | Koppelingen | Bekijk of AI is ingesteld en geactiveerd. Bij afwezigheid van een sleutel, fouten of een bereikt dagmaximum kan de chat met vaste regels beantwoorden. Het bericht vermeldt de gebruikte bron. |
 | Statistieken en demo | Klik op een balk om de oorspronkelijke vragen te lezen. De voorbeeldgrafiek heeft eigen fictieve vragen. Start via **Start demosituatie** een scenario of leeg gesprek om de kanaaloverstap, voorbeeldboeking, het CRM en de gesimuleerde opvolging na 24 uur uit te proberen. |
 
-**Inhoud bij de eerste installatie.** De 18 items omvatten de acht oorspronkelijke onderwerpen. Zeventien zijn concepten. Alleen de uitleg over de voorbeeldafspraak is vooraf goedgekeurd. JDO kan de open vragen in [CONTROLE.md](CONTROLE.md) beantwoorden. De chatbot gebruikt het actuele goedgekeurde deel van deze ene catalogus. De selectiestap van OpenAI retourneert bron-ID’s per deelvraag. De server stelt de tekst samen uit de gevonden antwoorden en noemt ontbrekende informatie. Het model wordt niet getraind op gesprekken.
+**Inhoud bij de eerste installatie.** De 18 items omvatten de acht oorspronkelijke onderwerpen. Zeventien zijn concepten. Alleen de uitleg over de voorbeeldafspraak is vooraf goedgekeurd. JDO kan de open vragen in [CONTROLE.md](CONTROLE.md) beantwoorden. De chatbot gebruikt het actuele goedgekeurde deel van deze ene catalogus. OpenAI formuleert per deelvraag een antwoord in de gekozen stijl en levert bijbehorende passages uit goedgekeurde bronnen. De server controleert de bron-ID’s, citaten en cijfers en meldt ontbrekende informatie. Het model wordt niet getraind op gesprekken.
 
 ## Techniek en gegevens
 

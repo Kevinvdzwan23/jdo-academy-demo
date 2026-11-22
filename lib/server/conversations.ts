@@ -69,7 +69,7 @@ async function send(owner:string|null,id:string,key:string,text:string){
  let answer=r.text,source=r.source,handoff=r.handoff;
  const start=Date.now();
  if(opts.aiEnabled&&process.env.OPENAI_API_KEY&&r.useKnowledge){
-  const items=aiCandidates(text,cat.kb,r.retrieval.candidates,saved.profile.format);
+  const items=aiCandidates(text,cat.kb,r.retrieval.candidates,[saved.profile.format,previous.messages.filter(m=>m.role==='user').at(-1)?.text].join(' '));
   if(items.length)try{
     const cap=Number(process.env.OPENAI_DAILY_LIMIT??0);if(!Number.isSafeInteger(cap)||cap<1)throw new Issue(429,'AI-limiet bereikt.');
     await limit('ai:daily',86400,cap);

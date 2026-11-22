@@ -14,7 +14,7 @@ export function blankEntry(category = categories[3]): Knowledge {
 export function normalize(s: string) {
   return s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\p{L}\d]+/gu, ' ').trim();
 }
-const stop = new Set('aan alle als bij daar dat de deze die dit door een en er gaan graag heb hebben het hier hoe hoeveel hun ik in is je jij jouw jullie kan kun krijgen krijg mag me met mijn moet mogen naar of om ons onze op ook over te ter tot u uw van voor waar wat we wel welk welke wil wordt wou zijn zo zit ze weten eigenlijk geldt vertellen precies werkt werken ongeveer normaal gemiddeld trouwens hierbij nodig wanneer'.split(' '));
+const stop = new Set('toch eens graag wel weten meer vertellen iets eigenlijk jullie over aan alle als bij daar dat de deze die dit door een en er gaan graag heb hebben het hier hoe hoeveel hun ik in is je jij jouw jullie kan kun krijgen krijg mag me met mijn moet mogen naar of om ons onze op ook over te ter tot u uw van voor waar wat we wel welk welke wil wordt wou zijn zo zit ze weten eigenlijk geldt vertellen precies werkt werken ongeveer normaal gemiddeld trouwens hierbij nodig wanneer'.split(' '));
 // Normalize Dutch question vocabulary without binding answers to fixed record IDs.
 const synonyms: [string, RegExp][] = [
   ['kosten', /\b(hoe duur|wat betaal ik|kost(?:en|prijs)?|prijs|prijzen|bedrag|tarief|tarieven|budget)\b/g],
@@ -27,6 +27,8 @@ const synonyms: [string, RegExp][] = [
   ['diploma', /\b(certific\w*|diploma\w*)\b/g], ['erkenning', /\b(erkend\w*|erkenning\w*|accredit\w*)\b/g],
   ['korting', /\b(acties?|aanbieding\w*|korting\w*)\b/g], ['locatie', /\b(locaties?|adres|plaatsvinden)\b/g],
   ['opleiding', /\b(opleiding\w*|cursus\w*|studie)\b/g], ['leerweg', /\b(leerwegen|leerweg|leervorm\w*)\b/g],
+  ['boeken', /\b(boek(?:en)?|reserveren|inplannen|plannen|plan)\b/g],
+  ['gesprek', /\b(adviesgesprek(?:ken)?|intakegesprek(?:ken)?|kennismakingsgesprek(?:ken)?|gesprekken|intake)\b/g],
   ['voorbeeldafspraak', /\b(voorbeeldboeking|demoafspraak|voorbeeldafspraak)\b/g],
   ['openingstijd', /\b(openingstijd\w*|openingsur\w*|geopend|bereikbaar\w*)\b/g],
 ];
@@ -41,6 +43,25 @@ const tracks = ['online guided','hybride','immersion','hair','make up'];
 function scopes(s: string) {
   const t = ' ' + normalize(s).replace(/\bonline\b(?! guided| leeromgeving)/g, 'online guided') + ' ';
   return tracks.filter(w => t.includes(' ' + w + ' '));
+}
+// An amount of time answers a duration question only for the same activity.
+const durationText = /\b(?:\d+(?:[.,]\d+)?|half|kwartier|een)\s*(?:min(?:uut|uten)?|uur|uren|dagen|weken|maanden|jaar)\b/i;
+function asksDuration(text:string) {
+  return tokens(text).has('duur') || /\b(?:hoeveel tijd|hoeveel (?:minuten|uren|weken)|tijd (?:inplannen|reserveren|uittrekken)|tijd neemt)\b/i.test(text);
+}
+export function durationFits(question:string, answer:string, context='', sourceTitle='') {
+  if (!durationText.test(answer)) return true;
+  const meeting=(text:string)=>tokens(text).has('gesprek') || /\bafspraak\b/i.test(text);
+  const describesMeeting=meeting(sourceTitle+' '+answer);
+  if(!describesMeeting) return true;
+  // Other time limits (e.g. cancellation windows) can legitimately answer non-duration questions.
+  const meetingDuration=asksDuration(sourceTitle) || /\b(?:duurt|duren|tijdsduur|minuten|minuut|kwartier)\b/i.test(answer);
+  if(!meetingDuration)return true;
+  const words=tokens(question);
+  if(!asksDuration(question))return false;
+  if(meeting(question))return true;
+  if(words.has('opleiding') || words.has('leerweg') || scopes(question).length)return false;
+  return meeting(context);
 }
 export function searchKnowledge(query: string, kb: Knowledge[], context = '') {
   const words = tokens(query);
@@ -59,17 +80,21 @@ export function searchKnowledge(query: string, kb: Knowledge[], context = '') {
     const foreign = differentTrack(tracks.slice(0,3)) || differentTrack(tracks.slice(3));
     const partialScope = itemScope.length > 0 && itemScope.some(w=>!scope.includes(w));
     const exact = normalize(k.title) === normalize(query);
-    const relevant = !foreign && (!partialScope || exact)
-      && wanted.every(w => keys.has(w))
-      && (wanted.length===0 || !subjects.length || subjects.some(w=>keys.has(w) || answerWords.has(w)))
-      && (exact || unique.length > 0 || (match.length > 0 && match.length === words.size));
+    const factsInSource = tokens(k.title+' '+k.body);
+    const fitsQuestion = durationFits(query,k.body,context,k.title);
+    const substantive = subjects.filter(w=>!['open','leren','vertel','meer','krijg','krijgen'].includes(w));
+    const coversSubject = substantive.every(w=>keys.has(w)||answerWords.has(w));
+    const coversFacts = wanted.every(w=>factsInSource.has(w) ||
+      (w==='duur' && durationText.test(k.body)) || (keys.has(w) && !durationText.test(k.body)));
+    const relevant = fitsQuestion && !foreign && (!partialScope || exact)
+      && (exact || (coversFacts && coversSubject && unique.length>0));
     const score = match.length + unique.length * 2 + scope.filter(w=>itemScope.includes(w)).length * 4 + (exact ? 20 : 0);
     return {item: k, score: relevant ? score + (k.official ? 0.5 : 0) : 0};
   }).filter(x=>x.score > 0).sort((a,b)=>b.score-a.score);
 }
 export function retrieve(question: string, kb: Knowledge[], context = '') {
   const compound = kb.find(k=>k.status==='Goedgekeurd' && normalize(k.title)===normalize(question));
-  const parts = compound ? [question] : question.split(/[?;!\n]+|,\s*(?=(?:en |of )?(?:wat|hoe|welke|waar|kan|mag|wanneer|duur|locatie|startdat\w*|prijs|kosten)\b)|\s+(?:en|of)\s+/i).map(p=>p.replace(/^(en|of)\s+/i,'').trim()).filter(Boolean);
+  const parts = compound ? [question] : question.split(/[?;!\n]+|,\s*(?=(?:en |of )?(?:wat|hoe|welke|waar|kan|mag|wanneer|duur|locatie|startdat\w*|prijs|kosten)\b)|\s+(?:en|of)\s+(?=(?:wat|hoe\w*|welk\w*|waar\w*|wie|wanneer|kan|krijg|mag|moet|is|zijn|heb|kost\w*|startdat\w*|prijs|duur|locatie)\b)/i).map(p=>p.replace(/^(en|of)\s+/i,'').trim()).filter(Boolean);
   const matches: Knowledge[] = [], candidates = new Map<string, Knowledge>(), missing: string[] = [];
   let prior = scopes(question).length === 1 ? question : context;
   for (const part of parts) {
@@ -83,13 +108,15 @@ export function retrieve(question: string, kb: Knowledge[], context = '') {
 }
 // The model gets a small shortlist. Body text can surface a paraphrase when the title alone misses it.
 export function aiCandidates(question:string, kb:Knowledge[], ranked:Knowledge[], context='') {
-  const query=tokens(question+' '+context);
+  const refersBack=/\b(dat|die|dit|daar|daarvan|daarover|dan|daarvoor)\b/i.test(question);
+  const query=tokens(question);
+  const contextual=tokens(context);
   const approved=kb.filter(k=>k.status==='Goedgekeurd' && k.body.trim());
   const secondary=approved.map(item=>{
     const heading=tokens([item.title,...item.keywords].join(' ')), body=tokens(item.body);
     const score=[...query].reduce((n,w)=>n+(heading.has(w)?3:body.has(w)?1:0),0);
-    return {item,score};
-  }).filter(hit=>hit.score>0 || approved.length<=4).sort((a,b)=>b.score-a.score);
+    return {item,score:score + (refersBack && [...contextual].some(w=>heading.has(w)) ? 0.5 : 0)};
+  }).filter(hit=>hit.score>0).sort((a,b)=>b.score-a.score);
   return [...new Map([...ranked,...secondary.map(hit=>hit.item)].map(item=>[item.id,item])).values()].slice(0,8);
 }
 export function compose(items: Knowledge[], missing: string[], settings: Settings) {
