@@ -3,7 +3,7 @@ import { defaults, type Settings } from './settings.ts';
 export type { Knowledge } from './knowledge.ts';
 
 export type Channel = 'website' | 'whatsapp';
-export type Message = { id: string; role: 'user' | 'assistant' | 'human' | 'system'; text: string; channel: Channel; time: string; source?: string; feedback?: 'up' | 'down' };
+export type Message = { id: string; role: 'user' | 'assistant' | 'human' | 'system'; text: string; channel: Channel; time: string; source?: string; answerLanguage?:string; feedback?: 'up' | 'down' };
 
 export type Profile = { name: string; email: string; interest: string; format: string; availability: string; experience: string; concern: string; replyLanguage?: string };
 export type Conversation = { revision?:number; simulated?:boolean; pendingTurn?:{id:string;at:number}|null; id: string; messages: Message[]; profile: Profile; channel: Channel; stage: 'Nieuw' | 'In gesprek' | 'Opvolgen' | 'Advies gepland'; handoff: 'none' | 'waiting' | 'human'; booking: string; owner: string; note: string; taskDone: boolean; followedUp: boolean };

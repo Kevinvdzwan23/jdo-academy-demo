@@ -1,5 +1,6 @@
 import {createConversation,message,replyFor,summary,scenarios,type Conversation,type Message} from '../demo.ts';
-import {aiCandidates} from '../knowledge.ts';
+import {localize} from './localize.ts';
+import {aiCandidates,redact} from '../knowledge.ts';
 import {catalog,chats,Issue,limit,publicChat,rpc,short,uuid,type Chat,type Staff} from './supabase.ts';
 import {answerLanguageHint,unexpectedDutch,offlineMessage,englishRules,englishTurn,familiarDutch,offlineEnglish} from '../chat-language.ts';
 import {interpret,type LanguageTurn} from './interpret.ts';
@@ -76,7 +77,7 @@ async function send(owner:string|null,id:string,key:string,text:string){
  const hint=answerLanguageHint(text,priorLanguage);
  const dutchExact=(!priorLanguage||priorLanguage==='nl')&&familiarDutch(text)&&cat.kb.some(k=>k.title.trim().toLowerCase()===text.trim().toLowerCase());
  const interpretTurn=!dutchExact && !(familiarDutch(text)&&!r.useKnowledge&&!priorLanguage);
- const english=hint==='en'||englishTurn(text,priorLanguage);
+ const english=hint?hint==='en':englishTurn(text,priorLanguage);
  let language=hint??(english?'en':priorLanguage);
  const needsStaff=/\b(?:speak|talk|chat) (?:to|with) (?:a |an )?(?:person|human|advisor|agent|staff member)\b/i.test(text);
  const originalTransfer=r.handled && !r.useKnowledge && r.handoff==='waiting';
@@ -99,6 +100,8 @@ async function send(owner:string|null,id:string,key:string,text:string){
      await limit('ai:daily',86400,cap);
    };
    let turn:LanguageTurn|undefined;
+   let rendering=false;
+   let support:string[]|undefined;
    try{
      if(interpretTurn){
        await budget();
@@ -120,22 +123,41 @@ async function send(owner:string|null,id:string,key:string,text:string){
        const items=[...new Map([...selected,...ranked].map(k=>[k.id,k])).values()].slice(0,10);
        if(items.length){
          await budget();
-         let result=await modelAnswer(saved,localized.retrieval.parts,items,opts,turn);
-         if(turn && !result.incomplete && unexpectedDutch(result.text,language)){
-           const timeLeft=Math.min(8500,31000-(Date.now()-start));
-           if(timeLeft<1000)throw new Issue(503,'Onvoldoende tijd voor taalcorrectie.');
-           await budget();
-           result=await modelAnswer(saved,localized.retrieval.parts,items,opts,turn,true,timeLeft);
-         }
+         const result=await modelAnswer(saved,localized.retrieval.parts,items,opts,turn);
+         support=result.support.length?result.support:undefined;
          answer=result.text;handoff=result.incomplete&&opts.handoffOnMissing?'waiting':'none';
        }else{
          answer=turn?.missing??opts.missing;handoff=opts.handoffOnMissing?'waiting':'none';
        }
        if(handoff==='waiting')answer+=' '+transfer;
      }
-     source='AI · JDO-kennisbank';
+     // Verify uncertain language decisions separately from the Dutch sources.
+     let refused=false;
+     if(support || (turn && hint!=='nl')){
+       rendering=true;
+       const remaining=Math.min(10000,32000-(Date.now()-start));
+       if(remaining<1000)throw new Issue(503,'Taalcontrole tijdelijk niet beschikbaar.');
+       await budget();
+       const rendered=await localize({question:redact(text,saved.profile),draft:answer,hint:turn?hint:'nl',previous:priorLanguage,support},opts.model,remaining);
+       language=rendered.language;
+       if(rendered.supported){
+         answer=rendered.text;
+       }else{
+         refused=true;
+         answer=turn?.missing??opts.missing;
+         handoff=opts.handoffOnMissing?'waiting':'none';
+         if(handoff==='waiting')answer+=' '+transfer;
+       }
+     }
+     source=refused?'AI · onvoldoende broninformatie':'AI · JDO-kennisbank';
    }catch{
-     if(turn){
+     if(rendering){
+       // Retain the observed visitor language on failure, not a possibly wrong
+       // classification derived from the Dutch search text.
+       language=hint??(turn?.language!=='nl'?turn?.language:undefined)??priorLanguage??'en';
+       answer=language==='nl'?opts.missing:language==='en'?englishRules(text,cat.kb):offlineMessage(language);
+       if(handoff==='waiting' && turn && !unexpectedDutch(turn.transfer,language))answer+=' '+turn.transfer;
+     }else if(turn){
        answer=turn.unavailable;handoff=opts.handoffOnMissing?'waiting':'none';
        if(handoff==='waiting')answer+=' '+turn.transfer;
      }
@@ -154,7 +176,7 @@ async function send(owner:string|null,id:string,key:string,text:string){
   if(c.handoff!=='none'||c.pending?.id!==key)return;
   if(language)c.profile={...c.profile,replyLanguage:language};
   c.handoff=handoff;if(handoff==='waiting'){c.taskDone=false;c.stage=c.booking?'Advies gepland':'Opvolgen';}
-  const res=await write(owner,c,c.revision,[message('assistant',answer,saved.channel,source)],'answer:'+key,null);if(res==='saved'||res==='done')return;
+  const res=await write(owner,c,c.revision,[{...message('assistant',answer,saved.channel,source),answerLanguage:language}],'answer:'+key,null);if(res==='saved'||res==='done')return;
  }
  throw new Issue(409,'Je klantbericht is bewaard. Het antwoord kon nog niet worden bevestigd.');
 }

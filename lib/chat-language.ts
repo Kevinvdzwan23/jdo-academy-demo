@@ -34,6 +34,7 @@ export function englishRules(text:string,kb:Knowledge[]) {
 export function answerLanguageHint(text:string,previous?:string):string|undefined {
   if(languageRequest.test(text.trim()))return 'en';
   if(/\b(?:answer|reply|respond|speak|chat|write|parle|réponds|antwoord|reageer|schrijf|praat)\b.{0,30}\b(?:in|en|op)\b/i.test(text))return undefined;
+  if(/\b(?:x['’]inhuma|x['’]inhu|għall-|għażliet|kemm jiswa|jekk jogħġbok)\b/iu.test(text))return 'mt';
   if(familiarDutch(text))return 'nl';
   if(/\b(?:are the|is the|can (?:i|we|you)|do you|do i|how much|tell me|would like|what(?:'s| is| are)|options (?:with|for)|and (?:the|how))\b/i.test(text))return 'en';
   // A product choice or price follow-up inherits the language already in use.
@@ -49,6 +50,7 @@ export function unexpectedDutch(text:string,language?:string) {
 
 const offlineMessages:Record<string,string>={
   en:offlineEnglish,
+  mt:'L-assistent multilingwi bħalissa mhux disponibbli. Erġa’ pprova aktar tard jew ikkuntattja lit-tim ta’ JDO.',
   de:'Die mehrsprachige Assistenz ist gerade nicht verfügbar. Bitte versuche es später noch einmal oder kontaktiere das JDO-Team.',
   fr:'L’assistant multilingue est temporairement indisponible. Réessaie plus tard ou contacte l’équipe JDO.',
   es:'El asistente multilingüe no está disponible ahora. Inténtalo más tarde o contacta con el equipo de JDO.',

@@ -8,12 +8,12 @@ export async function validateModel(model:Settings['model']) {
    const test=await fetch('https://api.openai.com/v1/models/'+model,{headers:{Authorization:`Bearer ${key}`},signal:AbortSignal.timeout(15000)});
    if(!test.ok)throw new Issue(test.status===401?401:502,test.status===401?'De API-key wordt niet geaccepteerd door OpenAI.':test.status===404?'Dit API-project heeft geen toegang tot het gebruikte model.':'Verbinding niet gelukt. Controleer je API-rechten en probeer opnieuw.');
 }
-export async function modelAnswer(c:Conversation,parts:string[],items:Knowledge[],settings:Settings,language?:LanguageTurn,retryLanguage=false,timeoutMs=22000) {
+export async function modelAnswer(c:Conversation,parts:string[],items:Knowledge[],settings:Settings,language?:LanguageTurn,timeoutMs=18000) {
  const key=process.env.OPENAI_API_KEY,model=settings.model;
  const history=c.messages.filter(m=>m.role==='user'||m.role==='assistant').slice(-10).map(m=>({role:m.role,content:redact(m.text,c.profile).slice(0,1500)}));
  parts=parts.map(q=>redact(q,c.profile));
   const instructions = [
-    retryLanguage?'Your previous output used the wrong language. Rewrite the answer in the requested target language. Only the evidence quotes may be Dutch.':'',
+    'Gebruik de bronnen als context. Leg het antwoord in eigen woorden uit, combineer relevante gegevens uit meerdere bronnen en vergelijk opties wanneer de bezoeker daarom vraagt. Geef een keuzeadvies voorwaardelijk op basis van de genoemde wensen. Je mag een korte verduidelijkende vraag toevoegen. Leid nooit toelating, korting, erkenning, beschikbaarheid of garanties af uit het ontbreken van informatie.',
     'Beantwoord als JDO-assistent de nieuwste klantvraag. Antwoord uitsluitend in de doeltaal '+(language?.language??'nl')+'. Schrijf '+settings.style.toLowerCase()+' en in eigen woorden. Vertaal ook eenheden naar de doeltaal. Kopieer bewijscitaten letterlijk in hun oorspronkelijke taal. Gebruik voor bedragen en getallen dezelfde cijfers en scheidingstekens als de bron.',
     'Beantwoord per vraagdeel alleen wat wordt gevraagd. Een boekingsvraag vraagt om de werkwijze, een prijsvraag om de prijs, een duurvraag om de duur van precies die activiteit.',
     'Gebruik de geschiedenis alleen om een verwijzing te begrijpen. Neem uitsluitend feiten uit de goedgekeurde bronnen. Behoud voorwaarden en uitzonderingen. Geef een toepasselijke officieel bevestigde bron voorrang.',
@@ -40,6 +40,7 @@ export async function modelAnswer(c:Conversation,parts:string[],items:Knowledge[
   if(!selection || typeof selection!=='object' || !('selections' in selection) || !Array.isArray(selection.selections)) throw new Issue(502,'Onleesbare bronselectie.');
   const answers = new Map<number,string>();
   const seen = new Set<number>();
+  const cited=new Map<string,string>();
   for (const row of selection.selections) {
     if (!row || !Number.isInteger(row.part) || row.part<0 || row.part>=parts.length || seen.has(row.part) ||
         typeof row.answer!=='string' || !Array.isArray(row.evidence)) throw new Issue(502,'Ongeldig antwoordformaat.');
@@ -67,9 +68,15 @@ export async function modelAnswer(c:Conversation,parts:string[],items:Knowledge[
     const context=history.filter(m=>m.role==='user').slice(-2).map(m=>m.content).join(' ');
     if(numbers(answer).some(n=>!supportedNumbers.has(n)) || !durationFits(parts[row.part],answer,context,titles.join(' ')) || (language && !durationFits(parts[row.part],proof,language.question,titles.join(' '))))continue;
     answers.set(row.part,answer);
+    // Keep the complete cited passages so an independent check can see conditions
+    // or exceptions omitted from the short quote selected by the author.
+    for(const ref of row.evidence){
+      const item=items.find(k=>k.id===ref.id)!;
+      cited.set(item.id,item.title+'\n'+item.body);
+    }
   }
   const missing=parts.filter((_,i)=>!answers.has(i));
   const paragraphs=[...new Set(parts.map((_,i)=>answers.get(i)).filter((a):a is string=>!!a))];
   if(missing.length || !paragraphs.length)paragraphs.push(language?language.missing:(paragraphs.length?'Over “'+missing.join(' / ').slice(0,220)+'”: ':'')+settings.missing);
-  return {text:paragraphs.join('\n\n'),incomplete:missing.length>0};
+  return {text:paragraphs.join('\n\n'),incomplete:missing.length>0,support:[...cited.values()]};
 }

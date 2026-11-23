@@ -95,19 +95,24 @@ test('Centrale API met werkelijke PostgreSQL-tabellen en transacties',async t=>{
  });
  await t.test('Echte appselectie met nagebootste OpenAI, inclusief de terugval bij een bereikte daglimiet',async t=>{
   const network=globalThis.fetch.bind(globalThis);
-  process.env.OPENAI_API_KEY='fixture-only';process.env.OPENAI_DAILY_LIMIT='1';
+  process.env.OPENAI_API_KEY='fixture-only';process.env.OPENAI_DAILY_LIMIT='2';
   t.after(()=>{process.env.OPENAI_API_KEY='';process.env.OPENAI_DAILY_LIMIT='0';});
   const sent=[];
   t.mock.method(globalThis,'fetch',async(url,opts)=>{
    if(!String(url).startsWith('https://api.openai.com/'))return network(url,opts);
    if(String(url).includes('/v1/models/'))return Response.json({id:'gpt-4.1-nano'});
-   sent.push(JSON.parse(opts.body));return Response.json({output:[{type:'message',content:[{type:'output_text',text:JSON.stringify({selections:[{part:0,answer:'Kies een voorbeeldmoment via de knop onderaan de chat.',evidence:[{id:'demo-afspraak',quote:knowledge.at(-1).body}]}]})}]}]});
+   sent.push(JSON.parse(opts.body));
+   if(sent.at(-1).text.format.name==='localized_reply'){
+     const input=JSON.parse(sent.at(-1).input);
+     return Response.json({output:[{type:'message',content:[{type:'output_text',text:JSON.stringify({language:'nl',text:input.draft,supported:true})}]}]});
+   }
+   return Response.json({output:[{type:'message',content:[{type:'output_text',text:JSON.stringify({selections:[{part:0,answer:'Kies een voorbeeldmoment via de knop onderaan de chat.',evidence:[{id:'demo-afspraak',quote:knowledge.at(-1).body}]}]})}]}]});
   });
   const cat=await ok(boss);await ok(boss,{action:'ai',enabled:true,version:cat.version});
   const who=make();await ok(who);const chat=(await ok(who,{action:'init'})).active;
   const text='Hoe plan ik een voorbeeldafspraak?';await ok(who,{action:'send',id:chat,text});
   assert.equal((await ok(who)).conversations[0].messages.at(-1).source,'AI · JDO-kennisbank');assert.equal(sent[0].model,'gpt-4.1-nano');
-  await ok(who,{action:'send',id:chat,text});assert.match((await ok(who)).conversations[0].messages.at(-1).source,/Vaste regels/);assert.equal(sent.length,1);
+  await ok(who,{action:'send',id:chat,text});assert.match((await ok(who)).conversations[0].messages.at(-1).source,/Vaste regels/);assert.equal(sent.length,2);
   await ok(boss,{action:'ai',enabled:false,version:(await ok(boss)).version});
  });
  await t.test('Migratie vergelijkt vóór schrijven, bewaart wijzigingen en kan herhaald worden',async()=>{
@@ -192,7 +197,7 @@ test('Meertalige bezoeker gebruikt dezelfde goedgekeurde bronnen en behoudt taal
  Object.assign(process.env,{OPENAI_API_KEY:'mock',OPENAI_DAILY_LIMIT:'50'});await save(true);
  const network=fetch.bind(globalThis);
  let target='en',kind='question',translated='Welke opties zijn er voor hairstyling?',answer='For Hairstyling you can choose Online Guided, Hybrid, Immersion or Discover.',missing='That has not been confirmed.',transfer='I have passed your question to our team.',acknowledgement='Yes, you can ask in English.',evidence=true;
- let lastInput,requests=0,guessedLanguage,wrongFirstAnswer=false,wrongEveryAnswer=false;
+ let allowClaims=true,lastInput,requests=0,guessedLanguage,wrongFirstAnswer=false,wrongEveryAnswer=false;
  const wrong='De opties voor de opleiding Hairstyling zijn Online Guided, Hybrid, Immersion en de kennismakingsvariant Discover.';
  t.mock.method(globalThis,'fetch',async(url,options)=>{
    if(!String(url).startsWith('https://api.openai.com/'))return network(url,options);
@@ -200,7 +205,13 @@ test('Meertalige bezoeker gebruikt dezelfde goedgekeurde bronnen en behoudt taal
    const body=JSON.parse(options.body),input=JSON.parse(body.input);
    assert.equal(body.store,false);
    let payload;
-   if(body.text.format.name==='language_turn'){
+   if(body.text.format.name==='localized_reply'){
+     assert(!input.titles && !input.bronnen);
+     assert.equal(typeof input.question,'string');
+     if(input.hint)assert.equal(input.hint,target);
+     if(!allowClaims)assert(input.support?.length && !input.support.join(' ').includes('guaranteed job'));
+     payload={supported:allowClaims,language:target,text:!allowClaims?'':wrongEveryAnswer?wrong:input.draft===wrong?answer:input.draft};
+   }else if(body.text.format.name==='language_turn'){
      lastInput=input;
      assert(!input.titles.some(([i])=>i==='aanbod')); // Unapproved seed
      payload={language:guessedLanguage??target,question:translated,intent:kind,missing,unavailable:'Temporarily unavailable.',transfer,acknowledgement,ids:[hair.id,'aanbod']};
@@ -225,13 +236,39 @@ test('Meertalige bezoeker gebruikt dezelfde goedgekeurde bronnen en behoudt taal
  assert.match(await ask('whjat are the options with hair'),/^For Hairstyling/);
  guessedLanguage=undefined;wrongFirstAnswer=false;wrongEveryAnswer=false;
 
+ answer='Online Guided comes with a guaranteed job.';allowClaims=false;
+ assert.equal(await ask('What are the options with hair?'),missing);
+ assert.equal((await getChat(owner,id)).messages.at(-1).source,'AI · onvoldoende broninformatie');
+ allowClaims=true;
  target='es';answer='Puedes elegir Online Guided, Hybrid, Immersion o Discover.';assert.equal(await ask('¿Qué opciones hay para peluquería?'),answer);
  assert.equal((await getChat(owner,id)).profile.replyLanguage,'es');
  missing='Ese precio todavía no está confirmado.';evidence=false;
  assert.equal(await ask('¿Y el precio?'),missing);assert.equal(lastInput.previousLanguage,'es');assert(lastInput.history.some(m=>m.content?.includes('peluquería')||m.text?.includes('peluquería')));
+ const maltese="X'inhuma l-għażliet għall-kura tagħha?";
+ target='mt';guessedLanguage='nl';wrongFirstAnswer=true;evidence=true;
+ answer='Għall-Hairstyling tista’ tagħżel Online Guided, Hybrid, Immersion jew Discover.';
+ assert.equal(await ask(maltese),answer);
+ assert.equal(lastInput.targetLanguageHint,'mt');
+ assert.equal((await getChat(owner,id)).messages.at(-1).answerLanguage,'mt');
+ wrongEveryAnswer=true;
+ assert.match(await ask(maltese),/^L-assistent multilingwi/);
+ wrongEveryAnswer=false;guessedLanguage=undefined;wrongFirstAnswer=false;
  target='ar';evidence=true;answer='يمكنك اختيار Online Guided أو Hybrid أو Immersion أو Discover.';assert.equal(await ask('ما هي خيارات تصفيف الشعر؟'),answer);
  target='ja';answer='ヘアスタイリングでは Online Guided、Hybrid、Immersion、Discover を選べます。';assert.equal(await ask('ヘアスタイリングの選択肢は何ですか？'),answer);
  target='fr';kind='handoff';transfer='Votre demande a été transmise à notre équipe.';assert.equal(await ask('Je voudrais parler à une conseillère.'),transfer);
  const paused=await getChat(owner,id);assert.equal(paused.handoff,'waiting');
  const count=requests;await ask('Another question?');assert.equal(requests,count);
+});
+
+test('Een keuzeadvies in eigen woorden kan op twee goedgekeurde bronnen steunen',async t=>{
+ const c=createConversation();const vraag='Ik wil thuis leren, maar soms samen oefenen. Welke optie past?';
+ c.messages.push(message('user',vraag));
+ const sources=[
+   {...knowledge.at(-1),id:'basis-online',title:'Online Guided',body:'Bij Online Guided leer je volledig online.'},
+   {...knowledge.at(-1),id:'basis-hybrid',title:'Hybrid',body:'Bij Hybrid combineer je online lessen met praktijkavonden in Amsterdam.'}];
+ const advice='Als je ook samen op locatie wilt oefenen, lijkt Hybrid beter aan te sluiten. Bij Online Guided volg je alles op afstand. Past Amsterdam in je planning?';
+ t.mock.method(globalThis,'fetch',async()=>Response.json({output:[{type:'message',content:[{type:'output_text',text:JSON.stringify({
+   selections:[{part:0,answer:advice,evidence:sources.map(k=>({id:k.id,quote:k.body}))}]})}]}]}));
+ const r=await modelAnswer(c,[vraag],sources,defaults);
+ assert.equal(r.text,advice);assert.equal(r.incomplete,false);assert.deepEqual(r.support,sources.map(k=>k.title+'\n'+k.body));
 });

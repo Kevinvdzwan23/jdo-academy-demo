@@ -62,10 +62,10 @@ Optioneel kun je de productieproef ook in Chromium draaien. Met Python, Playwrig
 
 De AI-modus bepaalt de antwoordtaal per bericht en onthoudt die bij korte vervolgvragen. Een bezoeker kan ook expliciet van taal wisselen. Cursusinhoud komt uit dezelfde actuele, goedgekeurde kennisbank. Een taalverzoek, begroeting of bedankje heeft geen kennisbankartikel nodig. De oorspronkelijke klantvraag blijft zichtbaar voor medewerkers.
 
-Activeer hiervoor OpenAI in het medewerkerspaneel onder **Koppelingen**. De bestaande serverinstellingen voor model, API-sleutel en daglimiet blijven van toepassing. Een meertalige inhoudelijke vraag gebruikt doorgaans twee API-aanroepen: taalherkenning met bronselectie, gevolgd door het onderbouwde antwoord. Beide tellen mee voor de daglimiet. Taalverzoeken hebben meestal één aanroep nodig.
+Activeer hiervoor OpenAI in het medewerkerspaneel onder **Koppelingen**. De bestaande serverinstellingen voor model, API-sleutel en daglimiet blijven van toepassing. Een inhoudelijke AI-vraag gebruikt doorgaans twee of drie API-aanroepen voor zoeken, formuleren en controleren. Alle aanroepen tellen mee voor de bestaande daglimiet.
 
 Bij uitgeschakelde AI werken de Nederlandse regels en enkele Engelse basisreacties, waaronder de taalvraag en de opties voor Hairstyling wanneer de bijbehorende goedgekeurde bron overeenkomt. Vrije meertalige vragen vereisen werkende AI. De beheerinterface is Nederlandstalig.
 
-### Controle van de antwoordtaal
+### Hoe een antwoord tot stand komt
 
-Bij herkenbare Engelse vragen gebruikt de chatbot de taal van de bezoeker als extra aanwijzing bij het zoeken en antwoorden. Bij een duidelijk Nederlands inhoudelijk antwoord op een anderstalige vraag kan de server één keer opnieuw een onderbouwd antwoord opvragen, binnen dezelfde tijds- en daglimiet. Ook het vervangende antwoord wordt gecontroleerd voordat de bezoeker het ziet.
+De assistent kan meerdere goedgekeurde bronnen combineren en een keuze uitleggen vanuit de wensen van de bezoeker. Een antwoord met kennisbankfeiten wordt eerst gecontroleerd op letterlijke broncitaten en getallen. Een afzonderlijke modelaanroep toetst vervolgens ook de inhoud en voorwaarden aan de geciteerde bronnen en verzorgt de uiteindelijke vertaling. Bij onvoldoende onderbouwing toont de chatbot de melding voor ontbrekende informatie. De antwoordtaal staat naast het assistentlabel, bijvoorbeeld MT voor Maltees. Modelcontroles verkleinen de kans op onjuiste antwoorden.
