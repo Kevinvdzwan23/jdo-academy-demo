@@ -192,7 +192,8 @@ test('Meertalige bezoeker gebruikt dezelfde goedgekeurde bronnen en behoudt taal
  Object.assign(process.env,{OPENAI_API_KEY:'mock',OPENAI_DAILY_LIMIT:'50'});await save(true);
  const network=fetch.bind(globalThis);
  let target='en',kind='question',translated='Welke opties zijn er voor hairstyling?',answer='For Hairstyling you can choose Online Guided, Hybrid, Immersion or Discover.',missing='That has not been confirmed.',transfer='I have passed your question to our team.',acknowledgement='Yes, you can ask in English.',evidence=true;
- let lastInput,requests=0;
+ let lastInput,requests=0,guessedLanguage,wrongFirstAnswer=false,wrongEveryAnswer=false;
+ const wrong='De opties voor de opleiding Hairstyling zijn Online Guided, Hybrid, Immersion en de kennismakingsvariant Discover.';
  t.mock.method(globalThis,'fetch',async(url,options)=>{
    if(!String(url).startsWith('https://api.openai.com/'))return network(url,options);
    requests++;
@@ -202,16 +203,28 @@ test('Meertalige bezoeker gebruikt dezelfde goedgekeurde bronnen en behoudt taal
    if(body.text.format.name==='language_turn'){
      lastInput=input;
      assert(!input.titles.some(([i])=>i==='aanbod')); // Unapproved seed
-     payload={language:target,question:translated,intent:kind,missing,unavailable:'Temporarily unavailable.',transfer,acknowledgement,ids:[hair.id,'aanbod']};
+     payload={language:guessedLanguage??target,question:translated,intent:kind,missing,unavailable:'Temporarily unavailable.',transfer,acknowledgement,ids:[hair.id,'aanbod']};
    }else{
      assert(body.instructions.includes('doeltaal '+target));
      assert(input.bronnen.some(k=>k.id===hair.id));assert(!input.bronnen.some(k=>k.id==='aanbod'));
-     payload={selections:[{part:0,answer,evidence:evidence?[{id:hair.id,quote:hair.body.split('. ')[0]+'.'}]:[]}]};
+     assert.equal(input.target_language,target);
+     const generated=wrongEveryAnswer||(wrongFirstAnswer&&!body.instructions.includes('Your previous output'))?wrong:answer;
+     payload={selections:[{part:0,answer:generated,evidence:evidence?[{id:hair.id,quote:hair.body.split('. ')[0]+'.'}]:[]}]};
    }
    return Response.json({output:[{type:'message',content:[{type:'output_text',text:JSON.stringify(payload)}]}]});
  });
  kind='language';assert.equal(await ask('Can i ask the questions in english?'),acknowledgement);
  kind='question';assert.equal(await ask(question),answer);
+ // Same typo and grounded Dutch output as the reported issue. Simulate a
+ // wrong classification and an answer that initially copies the Dutch source.
+ guessedLanguage='nl';wrongFirstAnswer=true;
+ let before=requests;
+ assert.equal(await ask('whjat are the options with hair'),answer);
+ assert.equal(requests-before,3);assert.equal(lastInput.targetLanguageHint,'en');
+ wrongEveryAnswer=true;
+ assert.match(await ask('whjat are the options with hair'),/^For Hairstyling/);
+ guessedLanguage=undefined;wrongFirstAnswer=false;wrongEveryAnswer=false;
+
  target='es';answer='Puedes elegir Online Guided, Hybrid, Immersion o Discover.';assert.equal(await ask('¿Qué opciones hay para peluquería?'),answer);
  assert.equal((await getChat(owner,id)).profile.replyLanguage,'es');
  missing='Ese precio todavía no está confirmado.';evidence=false;

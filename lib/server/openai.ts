@@ -8,11 +8,12 @@ export async function validateModel(model:Settings['model']) {
    const test=await fetch('https://api.openai.com/v1/models/'+model,{headers:{Authorization:`Bearer ${key}`},signal:AbortSignal.timeout(15000)});
    if(!test.ok)throw new Issue(test.status===401?401:502,test.status===401?'De API-key wordt niet geaccepteerd door OpenAI.':test.status===404?'Dit API-project heeft geen toegang tot het gebruikte model.':'Verbinding niet gelukt. Controleer je API-rechten en probeer opnieuw.');
 }
-export async function modelAnswer(c:Conversation,parts:string[],items:Knowledge[],settings:Settings,language?:LanguageTurn) {
+export async function modelAnswer(c:Conversation,parts:string[],items:Knowledge[],settings:Settings,language?:LanguageTurn,retryLanguage=false,timeoutMs=22000) {
  const key=process.env.OPENAI_API_KEY,model=settings.model;
  const history=c.messages.filter(m=>m.role==='user'||m.role==='assistant').slice(-10).map(m=>({role:m.role,content:redact(m.text,c.profile).slice(0,1500)}));
  parts=parts.map(q=>redact(q,c.profile));
   const instructions = [
+    retryLanguage?'Your previous output used the wrong language. Rewrite the answer in the requested target language. Only the evidence quotes may be Dutch.':'',
     'Beantwoord als JDO-assistent de nieuwste klantvraag. Antwoord uitsluitend in de doeltaal '+(language?.language??'nl')+'. Schrijf '+settings.style.toLowerCase()+' en in eigen woorden. Vertaal ook eenheden naar de doeltaal. Kopieer bewijscitaten letterlijk in hun oorspronkelijke taal. Gebruik voor bedragen en getallen dezelfde cijfers en scheidingstekens als de bron.',
     'Beantwoord per vraagdeel alleen wat wordt gevraagd. Een boekingsvraag vraagt om de werkwijze, een prijsvraag om de prijs, een duurvraag om de duur van precies die activiteit.',
     'Gebruik de geschiedenis alleen om een verwijzing te begrijpen. Neem uitsluitend feiten uit de goedgekeurde bronnen. Behoud voorwaarden en uitzonderingen. Geef een toepasselijke officieel bevestigde bron voorrang.',
@@ -29,8 +30,8 @@ export async function modelAnswer(c:Conversation,parts:string[],items:Knowledge[
       part:{type:'integer'},answer:{type:'string'},evidence:{type:'array',items:evidence}
     }
   }}}};
-  const input = JSON.stringify({vragen:parts.map((vraag,part)=>({part,vraag})),geschiedenis:history,bronnen:sources});
-  const response=await fetch('https://api.openai.com/v1/responses',{method:'POST',headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},body:JSON.stringify({model,instructions,input,text:{format:{type:'json_schema',name:'bronselectie',strict:true,schema}},max_output_tokens:450,temperature:0.1,store:false}),signal:AbortSignal.timeout(22000)});
+  const input = JSON.stringify({target_language:language?.language??'nl',visitor_question:history.filter(m=>m.role==='user').at(-1)?.content,vragen:parts.map((vraag,part)=>({part,vraag})),geschiedenis:history,bronnen:sources});
+  const response=await fetch('https://api.openai.com/v1/responses',{method:'POST',headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},body:JSON.stringify({model,instructions,input,text:{format:{type:'json_schema',name:'bronselectie',strict:true,schema}},max_output_tokens:450,temperature:0.1,store:false}),signal:AbortSignal.timeout(timeoutMs)});
   if(!response.ok)throw new Issue(response.status===429?429:502,response.status===429?'OpenAI meldt een limiet. Controleer je API-tegoed of probeer later.':response.status===401?'De API-key wordt niet geaccepteerd.':'OpenAI kon nu geen antwoord geven.');
   const data=await response.json() as {output?:{type:string;content?:{type:string;text?:string}[]}[]};
   const text=(data.output??[]).filter(o=>o.type==='message').flatMap(o=>o.content??[]).filter(c=>c.type==='output_text').map(c=>c.text??'').join('\n').trim();

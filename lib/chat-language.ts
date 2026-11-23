@@ -22,9 +22,39 @@ export function englishRules(text:string,kb:Knowledge[]) {
   if(/^(?:thank you|thanks)[!. ]*$/i.test(text))return 'You’re welcome!';
   // Translate only the verified course options. A staff edit or withdrawal
   // immediately invalidates the translation of the affected claim.
-  if(/^(?:what (?:are (?:the|my) (?:hair(?:styling)? (?:course )?options|options (?:with|for) hair(?:styling)?)|hair(?:styling)? (?:courses|options) (?:are available|do you (?:offer|have)))|hair(?:styling)?(?: options)?)[?!. ]*$/i.test(text.trim())){
+  if(/^(?:(?:[a-z]{2,6} are (?:the|my) (?:hair(?:styling)? (?:course )?options|options (?:with|for) hair(?:styling)?)|what hair(?:styling)? (?:courses|options) (?:are available|do you (?:offer|have)))|hair(?:styling)?(?: options)?)[?!. ]*$/i.test(text.trim())){
     const source=kb.find(k=>k.status==='Goedgekeurd'&&k.id==='jdo-bron-hair'&&k.body==='Je kunt kiezen uit Online Guided, Hybrid, Immersion en de kennismakingsvariant Discover. De volledige Hairstyling Class telt 14 modules. JDO geeft hiervoor een richtduur van ongeveer 3,5 maanden.');
     if(source)return 'For Hairstyling, you can choose Online Guided, Hybrid or Immersion. Discover is the introductory option.';
   }
   return offlineEnglish;
+}
+
+// Use multiple words for language evidence. Brand names such as Hair and
+// Immersion, quoted product names and a single misspelling do not set a language.
+export function answerLanguageHint(text:string,previous?:string):string|undefined {
+  if(languageRequest.test(text.trim()))return 'en';
+  if(/\b(?:answer|reply|respond|speak|chat|write|parle|réponds|antwoord|reageer|schrijf|praat)\b.{0,30}\b(?:in|en|op)\b/i.test(text))return undefined;
+  if(familiarDutch(text))return 'nl';
+  if(/\b(?:are the|is the|can (?:i|we|you)|do you|do i|how much|tell me|would like|what(?:'s| is| are)|options (?:with|for)|and (?:the|how))\b/i.test(text))return 'en';
+  // A product choice or price follow-up inherits the language already in use.
+  if(previous && /^(?:(?:online guided|hybrid[e]?|immersion|discover|hair(?:styling)?|make[ -]?up)(?:\s+(?:please|dan))?|[€?!.\d\s]+)[?!. ]*$/i.test(text.trim()))return previous;
+  return undefined;
+}
+
+export function unexpectedDutch(text:string,language?:string) {
+  if(!language || ['nl','af'].includes(language.toLowerCase().split('-')[0]))return false;
+  const strong=/\b(?:opleiding(?:en)?|leerweg(?:en)?|kennismakingsvariant|praktijkdagen|volg je|je kunt|je hebt|je krijgt|je betaalt|een medewerker|geen bevestigd|tijdelijk niet beschikbaar|ik heb je|het team|de opties voor|dat kan|graag gedaan)\b/i;
+  return strong.test(text)||new Set(text.toLowerCase().match(/\b(?:het|een|zijn|voor|bij|wordt|kunnen|jullie|omdat|daar|deze|antwoord|bedankt|welke|waarmee|maanden|weken|maandelijkse)\b/g)).size>=2;
+}
+
+const offlineMessages:Record<string,string>={
+  en:offlineEnglish,
+  de:'Die mehrsprachige Assistenz ist gerade nicht verfügbar. Bitte versuche es später noch einmal oder kontaktiere das JDO-Team.',
+  fr:'L’assistant multilingue est temporairement indisponible. Réessaie plus tard ou contacte l’équipe JDO.',
+  es:'El asistente multilingüe no está disponible ahora. Inténtalo más tarde o contacta con el equipo de JDO.',
+  ar:'المساعد متعدد اللغات غير متاح مؤقتًا. يرجى المحاولة لاحقًا أو التواصل مع فريق JDO.',
+  ja:'現在、多言語アシスタントは利用できません。後ほど再度お試しいただくか、JDOのスタッフにお問い合わせください。'
+};
+export function offlineMessage(language?:string){
+  return offlineMessages[language?.toLowerCase().split('-')[0]??'en']??offlineEnglish;
 }

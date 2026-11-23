@@ -65,3 +65,7 @@ De AI-modus bepaalt de antwoordtaal per bericht en onthoudt die bij korte vervol
 Activeer hiervoor OpenAI in het medewerkerspaneel onder **Koppelingen**. De bestaande serverinstellingen voor model, API-sleutel en daglimiet blijven van toepassing. Een meertalige inhoudelijke vraag gebruikt doorgaans twee API-aanroepen: taalherkenning met bronselectie, gevolgd door het onderbouwde antwoord. Beide tellen mee voor de daglimiet. Taalverzoeken hebben meestal één aanroep nodig.
 
 Bij uitgeschakelde AI werken de Nederlandse regels en enkele Engelse basisreacties, waaronder de taalvraag en de opties voor Hairstyling wanneer de bijbehorende goedgekeurde bron overeenkomt. Vrije meertalige vragen vereisen werkende AI. De beheerinterface is Nederlandstalig.
+
+### Controle van de antwoordtaal
+
+Bij herkenbare Engelse vragen gebruikt de chatbot de taal van de bezoeker als extra aanwijzing bij het zoeken en antwoorden. Bij een duidelijk Nederlands inhoudelijk antwoord op een anderstalige vraag kan de server één keer opnieuw een onderbouwd antwoord opvragen, binnen dezelfde tijds- en daglimiet. Ook het vervangende antwoord wordt gecontroleerd voordat de bezoeker het ziet.

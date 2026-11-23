@@ -1,7 +1,7 @@
 import {createConversation,message,replyFor,summary,scenarios,type Conversation,type Message} from '../demo.ts';
 import {aiCandidates} from '../knowledge.ts';
 import {catalog,chats,Issue,limit,publicChat,rpc,short,uuid,type Chat,type Staff} from './supabase.ts';
-import {englishRules,englishTurn,familiarDutch,offlineEnglish} from '../chat-language.ts';
+import {answerLanguageHint,unexpectedDutch,offlineMessage,englishRules,englishTurn,familiarDutch,offlineEnglish} from '../chat-language.ts';
 import {interpret,type LanguageTurn} from './interpret.ts';
 import {modelAnswer} from './openai.ts';
 export type Command=Record<string,unknown>;
@@ -73,10 +73,11 @@ async function send(owner:string|null,id:string,key:string,text:string){
  const priorLanguage=previous.profile.replyLanguage;
  // Exact Dutch knowledge questions keep the original low-latency path. For
  // other AI turns the model can recognize or switch to any supported language.
- const dutchExact=familiarDutch(text)&&cat.kb.some(k=>k.title.trim().toLowerCase()===text.trim().toLowerCase());
+ const hint=answerLanguageHint(text,priorLanguage);
+ const dutchExact=(!priorLanguage||priorLanguage==='nl')&&familiarDutch(text)&&cat.kb.some(k=>k.title.trim().toLowerCase()===text.trim().toLowerCase());
  const interpretTurn=!dutchExact && !(familiarDutch(text)&&!r.useKnowledge&&!priorLanguage);
- const english=englishTurn(text,priorLanguage);
- let language=english?'en':familiarDutch(text)?'nl':priorLanguage;
+ const english=hint==='en'||englishTurn(text,priorLanguage);
+ let language=hint??(english?'en':priorLanguage);
  const needsStaff=/\b(?:speak|talk|chat) (?:to|with) (?:a |an )?(?:person|human|advisor|agent|staff member)\b/i.test(text);
  const originalTransfer=r.handled && !r.useKnowledge && r.handoff==='waiting';
  const fallback=()=>{
@@ -85,8 +86,8 @@ async function send(owner:string|null,id:string,key:string,text:string){
      handoff=needsStaff||originalTransfer||(opts.handoffOnMissing&&answer===offlineEnglish)?'waiting':'none';
      if(handoff==='waiting'&&!needsStaff&&!originalTransfer)answer+=' I’ve passed your request to the JDO team.';
      source='Vaste regels';
-   }else if((priorLanguage && priorLanguage!=='nl' && !familiarDutch(text))||(!familiarDutch(text)&&!r.handled)){
-     answer=opts.missing+' / '+offlineEnglish;
+   }else if(language && language!=='nl'){
+     answer=offlineMessage(language);
      if(handoff==='waiting')answer+=' Your question has been passed to the JDO team.';
    }
  };
@@ -101,8 +102,10 @@ async function send(owner:string|null,id:string,key:string,text:string){
    try{
      if(interpretTurn){
        await budget();
-       turn=await interpret(previous,text,cat.kb,opts);
-       language=turn.language;
+       turn=await interpret(previous,text,cat.kb,opts,hint);
+       // The translation used for retrieval must never override a clear customer language.
+       language=hint??turn.language.toLowerCase();
+       turn={...turn,language};
      }else language='nl';
      const localized=turn?replyFor(turn.question,previous,cat.kb,opts):r;
      const transfer=turn?.transfer??'Ik heb je vraag klaargezet voor een medewerker.';
@@ -117,7 +120,13 @@ async function send(owner:string|null,id:string,key:string,text:string){
        const items=[...new Map([...selected,...ranked].map(k=>[k.id,k])).values()].slice(0,10);
        if(items.length){
          await budget();
-         const result=await modelAnswer(saved,localized.retrieval.parts,items,opts,turn);
+         let result=await modelAnswer(saved,localized.retrieval.parts,items,opts,turn);
+         if(turn && !result.incomplete && unexpectedDutch(result.text,language)){
+           const timeLeft=Math.min(8500,31000-(Date.now()-start));
+           if(timeLeft<1000)throw new Issue(503,'Onvoldoende tijd voor taalcorrectie.');
+           await budget();
+           result=await modelAnswer(saved,localized.retrieval.parts,items,opts,turn,true,timeLeft);
+         }
          answer=result.text;handoff=result.incomplete&&opts.handoffOnMissing?'waiting':'none';
        }else{
          answer=turn?.missing??opts.missing;handoff=opts.handoffOnMissing?'waiting':'none';
@@ -132,6 +141,12 @@ async function send(owner:string|null,id:string,key:string,text:string){
      }
      source='Vaste regels · AI tijdelijk niet beschikbaar';
    }
+ }
+ // Also guard missing-information notices, acknowledgements and provider errors.
+ if(unexpectedDutch(answer,language)){
+   answer=language==='en'?englishRules(text,cat.kb):offlineMessage(language);
+   source='Vaste regels · taalcorrectie';
+   if(handoff==='waiting' && language==='en')answer+=' Your request has been passed to the JDO team.';
  }
  await new Promise(resolve=>setTimeout(resolve,Math.max(0,opts.delay*1000-(Date.now()-start))));
  for(let i=0;i<5;i++){
