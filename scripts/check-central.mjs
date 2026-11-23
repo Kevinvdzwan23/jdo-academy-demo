@@ -164,3 +164,61 @@ test('AI formuleert per deelvraag en laat irrelevante duur, ontbrekende bronnen 
  rows=[{...durationRow,evidence:[{id:'d',quote:'Dit citaat ontbreekt.'}]}];
  assert.equal((await modelAnswer(c,['Hoe lang duurt het gesprek?'],[duration],defaults)).text,defaults.missing);
 });
+
+test('Meertalige bezoeker gebruikt dezelfde goedgekeurde bronnen en behoudt taal bij vervolgvragen',async t=>{
+ const fx=await fixture();t.after(()=>fx.close());Object.assign(process.env,sandboxEnv(fx.url));
+ const {createChat,chatCommand,getChat}=await import('../lib/server/conversations.ts');
+ const {catalog,rpc}=await import('../lib/server/supabase.ts');
+ const {englishRules,offlineEnglish}=await import('../lib/chat-language.ts');
+ const kb=await catalog(false);
+ const hair={...knowledge[0],id:'jdo-bron-hair',title:'Welke opties zijn er voor hairstyling?',status:'Goedgekeurd',
+   body:'Je kunt kiezen uit Online Guided, Hybrid, Immersion en de kennismakingsvariant Discover. De volledige Hairstyling Class telt 14 modules. JDO geeft hiervoor een richtduur van ongeveer 3,5 maanden.'};
+ const question='What are the options with hair ?';
+ const owner='test-owner',id=crypto.randomUUID();
+ const save=async aiEnabled=>{
+   const cat=await catalog(false);
+   await rpc('save_catalog',{p_version:cat.version,p_catalog:{...cat,settings:{...cat.settings,aiEnabled,delay:0},kb:[...kb.kb,hair]}});
+ };
+ const ask=async text=>{
+   await chatCommand(owner,null,{action:'send',id,key:crypto.randomUUID(),text});
+   return (await getChat(owner,id)).messages.at(-1).text;
+ };
+ await save(false);await createChat(owner,null,id);
+ assert.match(await ask('Can i ask the questions in english?'),/ask in English/);
+ assert.match(await ask(question),/Hairstyling.*Online Guided.*Hybrid.*Immersion.*Discover/);
+ assert.equal(englishRules(question,[{...hair,status:'Verouderd'}]),offlineEnglish);
+ assert.equal(englishRules(question,[{...hair,body:hair.body+' Correctie.'}]),offlineEnglish);
+
+ Object.assign(process.env,{OPENAI_API_KEY:'mock',OPENAI_DAILY_LIMIT:'50'});await save(true);
+ const network=fetch.bind(globalThis);
+ let target='en',kind='question',translated='Welke opties zijn er voor hairstyling?',answer='For Hairstyling you can choose Online Guided, Hybrid, Immersion or Discover.',missing='That has not been confirmed.',transfer='I have passed your question to our team.',acknowledgement='Yes, you can ask in English.',evidence=true;
+ let lastInput,requests=0;
+ t.mock.method(globalThis,'fetch',async(url,options)=>{
+   if(!String(url).startsWith('https://api.openai.com/'))return network(url,options);
+   requests++;
+   const body=JSON.parse(options.body),input=JSON.parse(body.input);
+   assert.equal(body.store,false);
+   let payload;
+   if(body.text.format.name==='language_turn'){
+     lastInput=input;
+     assert(!input.titles.some(([i])=>i==='aanbod')); // Unapproved seed
+     payload={language:target,question:translated,intent:kind,missing,unavailable:'Temporarily unavailable.',transfer,acknowledgement,ids:[hair.id,'aanbod']};
+   }else{
+     assert(body.instructions.includes('doeltaal '+target));
+     assert(input.bronnen.some(k=>k.id===hair.id));assert(!input.bronnen.some(k=>k.id==='aanbod'));
+     payload={selections:[{part:0,answer,evidence:evidence?[{id:hair.id,quote:hair.body.split('. ')[0]+'.'}]:[]}]};
+   }
+   return Response.json({output:[{type:'message',content:[{type:'output_text',text:JSON.stringify(payload)}]}]});
+ });
+ kind='language';assert.equal(await ask('Can i ask the questions in english?'),acknowledgement);
+ kind='question';assert.equal(await ask(question),answer);
+ target='es';answer='Puedes elegir Online Guided, Hybrid, Immersion o Discover.';assert.equal(await ask('¿Qué opciones hay para peluquería?'),answer);
+ assert.equal((await getChat(owner,id)).profile.replyLanguage,'es');
+ missing='Ese precio todavía no está confirmado.';evidence=false;
+ assert.equal(await ask('¿Y el precio?'),missing);assert.equal(lastInput.previousLanguage,'es');assert(lastInput.history.some(m=>m.content?.includes('peluquería')||m.text?.includes('peluquería')));
+ target='ar';evidence=true;answer='يمكنك اختيار Online Guided أو Hybrid أو Immersion أو Discover.';assert.equal(await ask('ما هي خيارات تصفيف الشعر؟'),answer);
+ target='ja';answer='ヘアスタイリングでは Online Guided、Hybrid、Immersion、Discover を選べます。';assert.equal(await ask('ヘアスタイリングの選択肢は何ですか？'),answer);
+ target='fr';kind='handoff';transfer='Votre demande a été transmise à notre équipe.';assert.equal(await ask('Je voudrais parler à une conseillère.'),transfer);
+ const paused=await getChat(owner,id);assert.equal(paused.handoff,'waiting');
+ const count=requests;await ask('Another question?');assert.equal(requests,count);
+});

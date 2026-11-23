@@ -5,7 +5,7 @@ export type { Knowledge } from './knowledge.ts';
 export type Channel = 'website' | 'whatsapp';
 export type Message = { id: string; role: 'user' | 'assistant' | 'human' | 'system'; text: string; channel: Channel; time: string; source?: string; feedback?: 'up' | 'down' };
 
-export type Profile = { name: string; email: string; interest: string; format: string; availability: string; experience: string; concern: string };
+export type Profile = { name: string; email: string; interest: string; format: string; availability: string; experience: string; concern: string; replyLanguage?: string };
 export type Conversation = { revision?:number; simulated?:boolean; pendingTurn?:{id:string;at:number}|null; id: string; messages: Message[]; profile: Profile; channel: Channel; stage: 'Nieuw' | 'In gesprek' | 'Opvolgen' | 'Advies gepland'; handoff: 'none' | 'waiting' | 'human'; booking: string; owner: string; note: string; taskDone: boolean; followedUp: boolean };
 const originalEntries = [
  {id:'aanbod',title:'Opleidingen & leerwegen',body:'JDO Academy biedt opleidingen in hair en make-up. Er zijn drie leerwegen: Online Guided, Hybride en Immersion. Welke leerweg past, hangt af van je voorkeuren en agenda. Een program advisor helpt bij de keuze.',keywords:['opleiding','aanbod','leerweg','cursus','verschil'],source:'Interview 29 september 2026 · 01:35–03:23'},

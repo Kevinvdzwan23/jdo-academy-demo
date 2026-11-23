@@ -1,6 +1,8 @@
 import {createConversation,message,replyFor,summary,scenarios,type Conversation,type Message} from '../demo.ts';
 import {aiCandidates} from '../knowledge.ts';
 import {catalog,chats,Issue,limit,publicChat,rpc,short,uuid,type Chat,type Staff} from './supabase.ts';
+import {englishRules,englishTurn,familiarDutch,offlineEnglish} from '../chat-language.ts';
+import {interpret,type LanguageTurn} from './interpret.ts';
 import {modelAnswer} from './openai.ts';
 export type Command=Record<string,unknown>;
 export async function write(owner:string|null,c:Conversation,rev:number,added:Message[],key:string,pending:Chat['pending']=null,feedback:unknown=null){
@@ -68,19 +70,74 @@ async function send(owner:string|null,id:string,key:string,text:string){
  const r=replyFor(text,previous,cat.kb,opts);
  let answer=r.text,source=r.source,handoff=r.handoff;
  const start=Date.now();
- if(opts.aiEnabled&&process.env.OPENAI_API_KEY&&r.useKnowledge){
-  const items=aiCandidates(text,cat.kb,r.retrieval.candidates,[saved.profile.format,previous.messages.filter(m=>m.role==='user').at(-1)?.text].join(' '));
-  if(items.length)try{
-    const cap=Number(process.env.OPENAI_DAILY_LIMIT??0);if(!Number.isSafeInteger(cap)||cap<1)throw new Issue(429,'AI-limiet bereikt.');
-    await limit('ai:daily',86400,cap);
-    const result=await modelAnswer(saved,r.retrieval.parts,items,opts);answer=result.text;source='AI · JDO-kennisbank';handoff=result.incomplete&&opts.handoffOnMissing?'waiting':'none';
-    if(handoff==='waiting')answer+=' Ik heb je vraag klaargezet voor een medewerker.';
-  }catch{source='Vaste regels · AI tijdelijk niet beschikbaar';}
+ const priorLanguage=previous.profile.replyLanguage;
+ // Exact Dutch knowledge questions keep the original low-latency path. For
+ // other AI turns the model can recognize or switch to any supported language.
+ const dutchExact=familiarDutch(text)&&cat.kb.some(k=>k.title.trim().toLowerCase()===text.trim().toLowerCase());
+ const interpretTurn=!dutchExact && !(familiarDutch(text)&&!r.useKnowledge&&!priorLanguage);
+ const english=englishTurn(text,priorLanguage);
+ let language=english?'en':familiarDutch(text)?'nl':priorLanguage;
+ const needsStaff=/\b(?:speak|talk|chat) (?:to|with) (?:a |an )?(?:person|human|advisor|agent|staff member)\b/i.test(text);
+ const originalTransfer=r.handled && !r.useKnowledge && r.handoff==='waiting';
+ const fallback=()=>{
+   if(english){
+     answer=needsStaff||originalTransfer?'I’ve passed your request to the JDO team.':englishRules(text,cat.kb);
+     handoff=needsStaff||originalTransfer||(opts.handoffOnMissing&&answer===offlineEnglish)?'waiting':'none';
+     if(handoff==='waiting'&&!needsStaff&&!originalTransfer)answer+=' I’ve passed your request to the JDO team.';
+     source='Vaste regels';
+   }else if((priorLanguage && priorLanguage!=='nl' && !familiarDutch(text))||(!familiarDutch(text)&&!r.handled)){
+     answer=opts.missing+' / '+offlineEnglish;
+     if(handoff==='waiting')answer+=' Your question has been passed to the JDO team.';
+   }
+ };
+ fallback();
+ if(opts.aiEnabled&&process.env.OPENAI_API_KEY&&(interpretTurn||r.useKnowledge)){
+   const budget=async()=>{
+     const cap=Number(process.env.OPENAI_DAILY_LIMIT??0);
+     if(!Number.isSafeInteger(cap)||cap<1)throw new Issue(429,'AI-limiet bereikt.');
+     await limit('ai:daily',86400,cap);
+   };
+   let turn:LanguageTurn|undefined;
+   try{
+     if(interpretTurn){
+       await budget();
+       turn=await interpret(previous,text,cat.kb,opts);
+       language=turn.language;
+     }else language='nl';
+     const localized=turn?replyFor(turn.question,previous,cat.kb,opts):r;
+     const transfer=turn?.transfer??'Ik heb je vraag klaargezet voor een medewerker.';
+     if(turn?.intent==='handoff'||originalTransfer||(localized.handoff==='waiting'&&localized.handled&&!localized.useKnowledge)){
+       answer=transfer;handoff='waiting';
+     }else if(turn && ['language','greeting','thanks'].includes(turn.intent)){
+       answer=turn.acknowledgement.trim()||turn.missing;handoff='none';
+     }else{
+       const query=turn?.question??text;
+       const ranked=aiCandidates(query,cat.kb,localized.retrieval.candidates,[saved.profile.format,previous.messages.filter(m=>m.role==='user').at(-1)?.text].join(' '));
+       const selected=(turn?.ids??[]).flatMap(id=>cat.kb.filter(k=>k.id===id));
+       const items=[...new Map([...selected,...ranked].map(k=>[k.id,k])).values()].slice(0,10);
+       if(items.length){
+         await budget();
+         const result=await modelAnswer(saved,localized.retrieval.parts,items,opts,turn);
+         answer=result.text;handoff=result.incomplete&&opts.handoffOnMissing?'waiting':'none';
+       }else{
+         answer=turn?.missing??opts.missing;handoff=opts.handoffOnMissing?'waiting':'none';
+       }
+       if(handoff==='waiting')answer+=' '+transfer;
+     }
+     source='AI · JDO-kennisbank';
+   }catch{
+     if(turn){
+       answer=turn.unavailable;handoff=opts.handoffOnMissing?'waiting':'none';
+       if(handoff==='waiting')answer+=' '+turn.transfer;
+     }
+     source='Vaste regels · AI tijdelijk niet beschikbaar';
+   }
  }
  await new Promise(resolve=>setTimeout(resolve,Math.max(0,opts.delay*1000-(Date.now()-start))));
  for(let i=0;i<5;i++){
   const c=await getChat(owner,id);
   if(c.handoff!=='none'||c.pending?.id!==key)return;
+  if(language)c.profile={...c.profile,replyLanguage:language};
   c.handoff=handoff;if(handoff==='waiting'){c.taskDone=false;c.stage=c.booking?'Advies gepland':'Opvolgen';}
   const res=await write(owner,c,c.revision,[message('assistant',answer,saved.channel,source)],'answer:'+key,null);if(res==='saved'||res==='done')return;
  }
