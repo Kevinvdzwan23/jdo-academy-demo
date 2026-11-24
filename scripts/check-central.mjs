@@ -197,6 +197,7 @@ test('Meertalige bezoeker gebruikt dezelfde goedgekeurde bronnen en behoudt taal
  Object.assign(process.env,{OPENAI_API_KEY:'mock',OPENAI_DAILY_LIMIT:'50'});await save(true);
  const network=fetch.bind(globalThis);
  let target='en',kind='question',translated='Welke opties zijn er voor hairstyling?',answer='For Hairstyling you can choose Online Guided, Hybrid, Immersion or Discover.',missing='That has not been confirmed.',transfer='I have passed your question to our team.',acknowledgement='Yes, you can ask in English.',evidence=true;
+ let failOneTranslation=false;
  let allowClaims=true,lastInput,requests=0,guessedLanguage,wrongFirstAnswer=false,wrongEveryAnswer=false;
  const wrong='De opties voor de opleiding Hairstyling zijn Online Guided, Hybrid, Immersion en de kennismakingsvariant Discover.';
  t.mock.method(globalThis,'fetch',async(url,options)=>{
@@ -210,7 +211,8 @@ test('Meertalige bezoeker gebruikt dezelfde goedgekeurde bronnen en behoudt taal
      assert.equal(typeof input.question,'string');
      if(input.hint)assert.equal(input.hint,target);
      if(!allowClaims)assert(input.support?.length && !input.support.join(' ').includes('guaranteed job'));
-     payload={supported:allowClaims,language:target,text:!allowClaims?'':wrongEveryAnswer?wrong:input.draft===wrong?answer:input.draft};
+     const wrongOnce=failOneTranslation;failOneTranslation=false;
+     payload={supported:allowClaims,language:target,text:!allowClaims?'':wrongEveryAnswer||wrongOnce?wrong:input.draft===wrong?answer:input.draft};
    }else if(body.text.format.name==='language_turn'){
      lastInput=input;
      assert(!input.titles.some(([i])=>i==='aanbod')); // Unapproved seed
@@ -226,6 +228,11 @@ test('Meertalige bezoeker gebruikt dezelfde goedgekeurde bronnen en behoudt taal
  });
  kind='language';assert.equal(await ask('Can i ask the questions in english?'),acknowledgement);
  kind='question';assert.equal(await ask(question),answer);
+ const freeQuestion='Which hairstyling pathways can I choose from?';
+ assert.equal(englishRules(freeQuestion,[hair]),offlineEnglish);
+ const beforeRetry=requests;failOneTranslation=true;
+ assert.equal(await ask(freeQuestion),answer);assert.equal(requests-beforeRetry,4);
+ assert.equal((await getChat(owner,id)).messages.at(-1).source,'AI · JDO-kennisbank');
  // Same typo and grounded Dutch output as the reported issue. Simulate a
  // wrong classification and an answer that initially copies the Dutch source.
  guessedLanguage='nl';wrongFirstAnswer=true;
@@ -250,6 +257,8 @@ test('Meertalige bezoeker gebruikt dezelfde goedgekeurde bronnen en behoudt taal
  assert.equal(await ask(maltese),answer);
  assert.equal(lastInput.targetLanguageHint,'mt');
  assert.equal((await getChat(owner,id)).messages.at(-1).answerLanguage,'mt');
+ before=requests;failOneTranslation=true;
+ assert.equal(await ask(maltese),answer);assert.equal(requests-before,4);
  wrongEveryAnswer=true;
  assert.match(await ask(maltese),/^L-assistent multilingwi/);
  wrongEveryAnswer=false;guessedLanguage=undefined;wrongFirstAnswer=false;

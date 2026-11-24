@@ -1,5 +1,5 @@
 import {createConversation,message,replyFor,summary,scenarios,type Conversation,type Message} from '../demo.ts';
-import {localize} from './localize.ts';
+import {localize,TranslationFormatError} from './localize.ts';
 import {aiCandidates,redact} from '../knowledge.ts';
 import {catalog,chats,Issue,limit,publicChat,rpc,short,uuid,type Chat,type Staff} from './supabase.ts';
 import {answerLanguageHint,unexpectedDutch,offlineMessage,englishRules,englishTurn,familiarDutch,offlineEnglish} from '../chat-language.ts';
@@ -101,13 +101,16 @@ async function send(owner:string|null,id:string,key:string,text:string){
    };
    let turn:LanguageTurn|undefined;
    let rendering=false;
+   let stage='taalherkenning';
+   let detectedLanguage:string|undefined;
    let support:string[]|undefined;
    try{
      if(interpretTurn){
        await budget();
        turn=await interpret(previous,text,cat.kb,opts,hint);
        // The translation used for retrieval must never override a clear customer language.
-       language=hint??turn.language.toLowerCase();
+       detectedLanguage=turn.language.toLowerCase();
+       language=hint??detectedLanguage;
        turn={...turn,language};
      }else language='nl';
      const localized=turn?replyFor(turn.question,previous,cat.kb,opts):r;
@@ -123,6 +126,7 @@ async function send(owner:string|null,id:string,key:string,text:string){
        const items=[...new Map([...selected,...ranked].map(k=>[k.id,k])).values()].slice(0,10);
        if(items.length){
          await budget();
+         stage='antwoord';
          const result=await modelAnswer(saved,localized.retrieval.parts,items,opts,turn);
          support=result.support.length?result.support:undefined;
          answer=result.text;handoff=result.incomplete&&opts.handoffOnMissing?'waiting':'none';
@@ -135,10 +139,17 @@ async function send(owner:string|null,id:string,key:string,text:string){
      let refused=false;
      if(support || (turn && hint!=='nl')){
        rendering=true;
-       const remaining=Math.min(10000,32000-(Date.now()-start));
-       if(remaining<1000)throw new Issue(503,'Taalcontrole tijdelijk niet beschikbaar.');
-       await budget();
-       const rendered=await localize({question:redact(text,saved.profile),draft:answer,hint:turn?hint:'nl',previous:priorLanguage,support},opts.model,remaining);
+       stage='vertaling';
+       const input={question:redact(text,saved.profile),draft:answer,hint:turn?hint:'nl',previous:priorLanguage,support};
+       const render=async(correction?:string)=>{
+         if(Date.now()-start>30000)throw new Issue(503,'Taalcontrole tijdelijk niet beschikbaar.');
+         await budget();
+         return localize(input,opts.model,Math.max(1,Math.min(10000,32000-(Date.now()-start))),correction);
+       };
+       const rendered=await render().catch(error=>{
+         if(!(error instanceof TranslationFormatError))throw error;
+         return render(error.message);
+       });
        language=rendered.language;
        if(rendered.supported){
          answer=rendered.text;
@@ -150,13 +161,16 @@ async function send(owner:string|null,id:string,key:string,text:string){
        }
      }
      source=refused?'AI · onvoldoende broninformatie':'AI · JDO-kennisbank';
-   }catch{
+   }catch(error){
+     const reason=error instanceof Issue?'HTTP '+error.status:error instanceof TranslationFormatError?'ongeldige vertaling':error instanceof Error && /^Translation HTTP [0-9]{3}$/.test(error.message)?error.message:error instanceof Error?error.name:'onbekend';
+     console.warn('[JDO chat]',stage,reason);
      if(rendering){
        // Retain the observed visitor language on failure, not a possibly wrong
        // classification derived from the Dutch search text.
        language=hint??(turn?.language!=='nl'?turn?.language:undefined)??priorLanguage??'en';
        answer=language==='nl'?opts.missing:language==='en'?englishRules(text,cat.kb):offlineMessage(language);
-       if(handoff==='waiting' && turn && !unexpectedDutch(turn.transfer,language))answer+=' '+turn.transfer;
+       if(turn && detectedLanguage===language.toLowerCase() && !unexpectedDutch(turn.unavailable,language) && (answer===offlineEnglish || answer===offlineMessage(language)))answer=turn.unavailable;
+       if(handoff==='waiting' && turn && detectedLanguage===language.toLowerCase() && !unexpectedDutch(turn.transfer,language))answer+=' '+turn.transfer;
      }else if(turn){
        answer=turn.unavailable;handoff=opts.handoffOnMissing?'waiting':'none';
        if(handoff==='waiting')answer+=' '+turn.transfer;
