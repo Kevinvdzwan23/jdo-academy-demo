@@ -14,7 +14,7 @@ import {message, summary, scenarios, type Conversation, type Knowledge, type Mes
 import {KnowledgeManager} from '@/components/knowledge-manager';
 import {BotSettings} from '@/components/bot-settings';
 import {proposal} from '@/lib/knowledge';
-import {StaffLogin,NoteEditor,ImportPanel} from '@/components/access';
+import {StaffLogin,NoteEditor,PhoneEditor,ImportPanel} from '@/components/access';
 import {useDemo} from '@/hooks/use-demo';
 type View='chat'|'crm'|'knowledge'|'settings'|'connections';
 type Modal='transfer'|'booking'|'scenario'|null;
@@ -62,6 +62,8 @@ function Workspace(){
  const {setOpenMobile}=useSidebar();
  const conv=conversations.find(c=>c.id===active);
  const previewOnly=team && !!conv && !conv.simulated;
+ const [resetting,setResetting]=useState(false);
+ const resetLock=useRef(false);
  const pending=conv?.pendingTurn;
  const chatLanguage=conv?.profile.replyLanguage?.split('-')[0]??'nl';
  const englishChat=chatLanguage==='en';
@@ -85,7 +87,7 @@ function Workspace(){
   setInput('');setModal(null);go('chat');return res.active;
  }
  async function send(text:string,resumeKey?:string){
-  const clean=text.trim().slice(0,1500);if(!conv||previewOnly||!clean||sendLock.current)return;
+  const clean=text.trim().slice(0,1500);if(!conv||previewOnly||!clean||resetLock.current||sendLock.current)return;
   const key=resumeKey??(retry?.chat===conv.id&&retry.text===clean?retry.key:crypto.randomUUID());
   sendLock.current=true;setBusy(true);setOutgoing({...message('user',clean,conv.channel),id:key});setInput('');
   try{await command({action:'send',id:conv.id,key,text:clean});setRetry(null);}
@@ -96,6 +98,15 @@ function Workspace(){
  function disconnectAI(){void execute({action:'ai',enabled:false,version:data.version},'AI uitgeschakeld.');}
  async function transfer(){if(conv&&await execute({action:'channel',id:conv.id,channel:'whatsapp'}))setModal(null);}
  function requestHandoff(){if(conv)void execute({action:'handoff',id:conv.id},'Persoonlijke hulp gevraagd.');}
+ async function resetChat(){
+   if(team||!conv||resetLock.current||sendLock.current)return;
+   if(!window.confirm(englishChat?'Start a new chat? Your previous conversation stays with the JDO team.':'Een nieuw gesprek starten? Je vorige gesprek blijft bewaard voor het JDO-team.'))return;
+   resetLock.current=true;setResetting(true);
+   try{if(await execute({action:'reset',id:conv.id})){
+     setInput('');setOutgoing(null);setRetry(null);setModal(null);setBookingName('');setBookingEmail('');setBookingSlot('');
+     requestAnimationFrame(()=>chatInputRef.current?.focus());
+   }}finally{resetLock.current=false;setResetting(false);}
+ }
  function takeOver(){if(conv)void execute({action:'take',id:conv.id},'Gesprek overgenomen.');}
  async function replyAsAgent(e:FormEvent){
    e.preventDefault();if(!conv||posting||!agentInput.trim())return;
@@ -148,7 +159,7 @@ function Workspace(){
        </div>
        <div className="chat-actions"><button className={'button '+(conv.channel==='website'?'whatsapp-button':'secondary')} disabled={busy||previewOnly} onClick={()=>conv.channel==='website'?setModal('transfer'):openBooking()}>{conv.channel==='website'?<MessageCircle size={17}/>:<CalendarDays size={17}/>} {conv.channel==='website'?'Verder via WhatsApp':'Plan adviesgesprek'}</button><button className="widget-human-button" title="Medewerker inschakelen" aria-label="Medewerker inschakelen" disabled={previewOnly||conv.handoff!=='none'} onClick={requestHandoff}><Headphones size={16}/><span>{conv.handoff==='none'?'Medewerker':conv.handoff==='waiting'?'Aangevraagd':'In gesprek'}</span></button></div>
 
-    <div className="widget-bottom">{conv.channel==='website'?<button onClick={openBooking} disabled={busy||previewOnly}><CalendarDays size={14}/>Adviesgesprek plannen</button>:<span>Je gesprek blijft behouden.</span>}<span>Demonstratie</span></div>
+    <div className="widget-bottom">{conv.channel==='website'?<button onClick={openBooking} disabled={busy||previewOnly}><CalendarDays size={14}/>Adviesgesprek plannen</button>:<span>Je gesprek blijft behouden.</span>}{!team?<button type="button" disabled={busy||resetting} onClick={resetChat}><RotateCcw size={14}/>{englishChat?'Reset chat':'Chat resetten'}</button>:<span>Demonstratie</span>}</div>
    </section>}
    <button ref={launcherRef} className={'chat-launcher '+(chatOpen?'is-open':'')} aria-expanded={chatOpen} aria-controls="jdo-chat" aria-label={chatOpen?'Chat sluiten':'Chat openen'} onClick={()=>chatOpen?closeChat():openChat()}>{chatOpen?<X size={25}/>:<><MessageCircle size={25}/><span>Stel je vraag</span><span className="launcher-dot"/></>}</button>
   </div>}
@@ -175,13 +186,17 @@ function Workspace(){
       {conv&&<>
        <section className="crm-thread" aria-label="Geselecteerd gesprek">
         <header className="thread-header"><div className="thread-identity"><div className="list-avatar">{conv.profile.name?conv.profile.name[0]:<UserRound size={17}/>}</div><div><h2>{conv.profile.name||'Nieuwe bezoeker'}</h2><span>{conv.channel==='website'?<Globe2 size={12}/>:<MessageCircle size={12}/>} {conv.channel==='website'?'Websitechat':'WhatsApp-demo'}</span></div></div><button className="icon-button" title="Klantchat bekijken" aria-label="Klantchat bekijken" onClick={()=>go('chat')}><Globe2 size={17}/></button></header>
-        <div className={'handoff-bar '+(conv.handoff==='human'?'human-active':'')}><span>{conv.handoff==='human'?<Headphones size={16}/>:<Bot size={16}/>} {conv.handoff==='human'?'Medewerker neemt deel':conv.handoff==='waiting'?'Wacht op een medewerker':'Assistent behandelt dit gesprek'}</span>{conv.handoff!=='human'?<button className="button primary" onClick={takeOver}>Overnemen</button>:<span className="status-tag status-in-gesprek">In behandeling</span>}</div>
+        <div className={'handoff-bar '+(conv.handoff==='human'?'human-active':'')}><span>{conv.handoff==='human'?<Headphones size={16}/>:<Bot size={16}/>} {conv.handoff==='human'?'Medewerker neemt deel':conv.handoff==='waiting'?'Wacht op een medewerker':'Assistent behandelt dit gesprek'}</span>{conv.handoff!=='human'?<button className="button primary" onClick={takeOver}>Overnemen</button>:<button className="button secondary" disabled={posting} onClick={async()=>{
+          if(agentInput.trim()&&!window.confirm('Je antwoord is nog niet verstuurd. Toch teruggeven aan de chatbot?'))return;
+          if(await execute({action:'release',id:conv.id},'De chatbot neemt het volgende bericht over.'))setAgentInput('');
+        }}>{ai?'Terug naar AI':'Terug naar chatbot'}</button>}</div>
         <div className="staff-transcript" ref={staffScrollRef} role="log" aria-label="Gespreksgeschiedenis" aria-live="polite"><div className="chat-date">Gespreksgeschiedenis</div>{conv.messages.map(m=>m.role==='system'?<div key={m.id} className="system-message"><Link2 size={13}/>{m.text}</div>:<div key={m.id} className={'staff-message '+(m.role==='user'?'customer':'team')}><span className="staff-message-author">{m.role==='user'?(conv.profile.name||'Bezoeker'):m.role==='human'?(m.source||'Medewerker'):m.source?.startsWith('AI ·')?'AI-assistent':'Demo-assistent'}<time>{m.time}</time></span><div className="staff-bubble"><p>{m.text}</p></div>{m.role==='human'&&<button className="kb-suggest" onClick={()=>{setPendingProposal(proposal(conv,m.id));go('knowledge');}}>Toevoegen aan kennisbank</button>}</div>)}</div>
         {conv.handoff==='human'?<form className="agent-composer" onSubmit={replyAsAgent}><label htmlFor="agent-reply"><Send size={14}/>Antwoord aan bezoeker</label><textarea id="agent-reply" disabled={posting} value={agentInput} onChange={e=>setAgentInput(e.target.value)} maxLength={1500} placeholder="Schrijf je persoonlijke antwoord…" required/><div><small>Zichtbaar in de klantchat · demo</small><button className="button primary" disabled={posting||!agentInput.trim()}><Send size={15}/>Versturen</button></div></form>:<div className="composer-paused"><Headphones size={18}/><p><strong>Wil je persoonlijk helpen?</strong><span>Neem het gesprek over om een antwoord te schrijven.</span></p></div>}
        </section>
        <aside className="crm-context" aria-label="Klantgegevens en opvolging">
         <div className="panel-title"><h2>Klantgegevens</h2><UserRound size={16}/></div>
         <div className="context-scroll"><div className="detail-profile"><div><span>Interesse</span><strong>{conv.profile.interest||'Nog onbekend'}</strong></div><div><span>Leerweg</span><strong>{conv.profile.format||'Nog onbekend'}</strong></div><div><span>Medewerker</span><strong>{conv.owner}</strong></div><div><span>E-mail</span><strong>{conv.profile.email||'Nog niet gedeeld'}</strong></div><div><span>Status</span><span className={'status-tag status-'+conv.stage.toLowerCase().replace(' ','-')}>{conv.stage}</span></div></div>
+         <PhoneEditor key={'phone:'+conv.id} value={conv.profile.phone??''} save={(phone,previous)=>command({action:'phone',id:conv.id,phone,previous})}/>
          <div className="summary-box"><div><FileText size={15}/><strong>Gesprekssamenvatting</strong><button title="Kopieer samenvatting" aria-label="Kopieer samenvatting" onClick={copySummary}><Copy size={14}/></button></div><p>{summary(conv)}</p></div>
          <div className="context-task"><div><Headphones size={15}/><strong>Persoonlijke opvolging</strong></div><p>{conv.taskDone?'Opvolgtaak afgerond.':conv.handoff==='waiting'?'Deze bezoeker vraagt om persoonlijke hulp.':conv.handoff==='human'?'Je hebt dit gesprek overgenomen.':'Neem het gesprek over wanneer dat nodig is.'}</p>{conv.handoff==='human'&&<button className="button secondary" disabled={busy} onClick={()=>execute({action:'task',id:conv.id,done:!conv.taskDone})}>{conv.taskDone?<RotateCcw size={14}/>:<Check size={14}/>} {conv.taskDone?'Taak heropenen':'Taak afronden'}</button>}</div>
          <NoteEditor key={conv.id} value={conv.note} save={(text,previous)=>command({action:'note',id:conv.id,text,previous})}/>

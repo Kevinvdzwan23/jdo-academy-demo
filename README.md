@@ -71,3 +71,9 @@ Bij uitgeschakelde AI werken de Nederlandse regels en enkele Engelse basisreacti
 De assistent kan meerdere goedgekeurde bronnen combineren en een keuze uitleggen vanuit de wensen van de bezoeker. Een antwoord met kennisbankfeiten wordt eerst gecontroleerd op letterlijke broncitaten en getallen. Een afzonderlijke modelaanroep toetst vervolgens ook de inhoud en voorwaarden aan de geciteerde bronnen en verzorgt de uiteindelijke vertaling. Bij onvoldoende onderbouwing toont de chatbot de melding voor ontbrekende informatie. De antwoordtaal staat naast het assistentlabel, bijvoorbeeld MT voor Maltees. Modelcontroles verkleinen de kans op onjuiste antwoorden.
 
 Bij een afwijkende antwoordtaal of een ongeldige vertaling krijgt de AI één gerichte herstelpoging binnen de resterende tijd en de ingestelde daglimiet. Een expliciete afwijzing door de broncontrole blijft gelden. In de Render-logs staat bij een mislukte AI-beurt een regel met [JDO chat], de stap en een foutcategorie. Deze regel bevat geen klanttekst.
+
+## Chat teruggeven, resetten en telefoonnummer
+
+- In **Gesprekken** kan een medewerker een overgenomen gesprek teruggeven via **Terug naar AI** (of **Terug naar chatbot** bij vaste regels). De assistent reageert vanaf het volgende bezoekersbericht. De geschiedenis blijft beschikbaar.
+- De bezoeker kan onderaan de chat **Chat resetten** kiezen. Na bevestiging opent een nieuwe websitechat met het ingestelde welkomstbericht en een leeg profiel. Het eerdere gesprek blijft in de medewerkersinbox.
+- Onder **Gesprekken → Klantgegevens → Telefoonnummer** kan een medewerker het nummer invullen, aanpassen of leegmaken en opslaan. Het nummer wordt opgeslagen in het bestaande klantprofiel. Hiervoor is geen SQL-migratie nodig.

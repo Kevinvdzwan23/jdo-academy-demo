@@ -63,6 +63,6 @@ export const admin=(s:Staff|null)=>{if(s?.role!=='beheerder')throw new Issue(403
 export function visitor(r:Request){const token=cookie(r,'jdo_visit');if(!/^[a-f0-9]{64}$/.test(token))throw new Issue(401,'Open de chat opnieuw om een bezoekerssessie te starten.');return hash(token);}
 export async function catalog(approved:boolean){const c=await rpc<Catalog|null>('catalog',{p_approved:approved});if(!c)throw new Issue(503,'Voer ook het startbestand 02-seed.sql uit.');return c;}
 export const chats=(owner:string|null,id:string|null=null)=>rpc<Chat[]>('chats',{p_owner:owner,p_id:id});
-export function publicChat(c:Chat,staff:boolean){const {pending,...rest}=c;return {...rest,pendingTurn:pending,note:staff?rest.note:'',owner:staff?rest.owner:(c.handoff==='human'?'Medewerker':'Assistent'),taskDone:staff&&rest.taskDone};}
+export function publicChat(c:Chat,staff:boolean){const {pending,...rest}=c;return {...rest,profile:staff?rest.profile:{...rest.profile,phone:undefined},pendingTurn:pending,note:staff?rest.note:'',owner:staff?rest.owner:(c.handoff==='human'?'Medewerker':'Assistent'),taskDone:staff&&rest.taskDone};}
 export function short(v:unknown,max:number,allowEmpty=false){if(typeof v!=='string' || v.length>max || (!allowEmpty&&!v.trim()))throw new Issue(400,'Controleer de ingevulde tekst.');return v.trim();}
 

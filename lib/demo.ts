@@ -5,7 +5,7 @@ export type { Knowledge } from './knowledge.ts';
 export type Channel = 'website' | 'whatsapp';
 export type Message = { id: string; role: 'user' | 'assistant' | 'human' | 'system'; text: string; channel: Channel; time: string; source?: string; answerLanguage?:string; feedback?: 'up' | 'down' };
 
-export type Profile = { name: string; email: string; interest: string; format: string; availability: string; experience: string; concern: string; replyLanguage?: string };
+export type Profile = { name: string; email: string; phone?: string; interest: string; format: string; availability: string; experience: string; concern: string; replyLanguage?: string };
 export type Conversation = { revision?:number; simulated?:boolean; pendingTurn?:{id:string;at:number}|null; id: string; messages: Message[]; profile: Profile; channel: Channel; stage: 'Nieuw' | 'In gesprek' | 'Opvolgen' | 'Advies gepland'; handoff: 'none' | 'waiting' | 'human'; booking: string; owner: string; note: string; taskDone: boolean; followedUp: boolean };
 const originalEntries = [
  {id:'aanbod',title:'Opleidingen & leerwegen',body:'JDO Academy biedt opleidingen in hair en make-up. Er zijn drie leerwegen: Online Guided, Hybride en Immersion. Welke leerweg past, hangt af van je voorkeuren en agenda. Een program advisor helpt bij de keuze.',keywords:['opleiding','aanbod','leerweg','cursus','verschil'],source:'Interview 29 september 2026 · 01:35–03:23'},
@@ -36,7 +36,7 @@ export const knowledge: Knowledge[] = [
   {id:'demo-afspraak',title:'Hoe plan ik een voorbeeldafspraak?', body:'Klik onderaan de chat op ‘Adviesgesprek plannen’. Kies een voorbeeldmoment en vul fictieve contactgegevens in. Je ziet de afspraak daarna in het medewerkerspaneel. Er wordt geen echte afspraak of bevestigingsmail verstuurd.',keywords:['voorbeeldboeking','voorbeeldafspraak','adviesgesprek plannen','demoafspraak'],source:'Gecontroleerde boekingsflow in dit prototype',category:'Veelgestelde vragen',status:'Goedgekeurd'},
 ];
 export function message(role:Message['role'],text:string,channel:Channel='website',source?:string):Message {return {id:crypto.randomUUID(),role,text,channel,source,time:new Date().toLocaleTimeString('nl-NL',{hour:'2-digit',minute:'2-digit'})};}
-export function createConversation(welcome = defaults.welcome):Conversation {return {id:crypto.randomUUID(),messages:[message('assistant',welcome,'website','Voorbeeldantwoord')],profile:{name:'',email:'',interest:'',format:'',availability:'',experience:'',concern:''},channel:'website',stage:'Nieuw',handoff:'none',booking:'',owner:'Nog niet toegewezen',note:'',taskDone:false,followedUp:false};}
+export function createConversation(welcome = defaults.welcome):Conversation {return {id:crypto.randomUUID(),messages:[message('assistant',welcome,'website','Voorbeeldantwoord')],profile:{name:'',email:'',phone:'',interest:'',format:'',availability:'',experience:'',concern:''},channel:'website',stage:'Nieuw',handoff:'none',booking:'',owner:'Nog niet toegewezen',note:'',taskDone:false,followedUp:false};}
 export function extractProfile(text:string,prior:Profile):Profile {
  const p={...prior}, t=text.toLowerCase();
  if(/make[ -]?up|visagie|visagist/.test(t)) p.interest='Make-up';

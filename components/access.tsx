@@ -14,6 +14,22 @@ export function NoteEditor({value,save}:{value:string;save:(text:string,base:str
  {draft&&<><small>Onopgeslagen notitie</small>{draft.base!==value&&<p>Actuele tekst van je collega: {value||'(leeg)'}</p>}<button className="button secondary" disabled={busy} onClick={async()=>{setBusy(true);try{await save(draft.text,draft.base!==value?value:draft.base);setDraft(null);}catch(e){toast.error((e as Error).message);}finally{setBusy(false);}}}>{draft.base!==value?'Mijn tekst in plaats daarvan opslaan':'Notitie opslaan'}</button><button className="kb-link" onClick={()=>setDraft(null)}>Wijziging annuleren</button></>}
  <span>Alleen zichtbaar voor medewerkers</span></div>;
 }
+export function PhoneEditor({value,save}:{value:string;save:(text:string,base:string)=>Promise<unknown>}){
+ const [edit,setEdit]=useState<{text:string;base:string}|null>(null);
+ const [busy,setBusy]=useState(false);
+ const conflict=edit!==null && edit.base!==value;
+ return <form className="notes-field phone-field" onSubmit={async e=>{
+   e.preventDefault();if(!edit||conflict||busy)return;
+   setBusy(true);try{await save(edit.text,edit.base);setEdit(null);toast.success('Telefoonnummer opgeslagen.');}
+   catch(err){toast.error((err as Error).message);}finally{setBusy(false);}
+ }}>
+  <label htmlFor="crm-phone">Telefoonnummer</label>
+  <input id="crm-phone" type="tel" maxLength={32} placeholder="Nog niet gedeeld" autoComplete="off" disabled={busy} value={edit?.text??value} onChange={e=>setEdit({base:edit?.base??value,text:e.target.value})}/>
+  {edit&&<>{conflict&&<small role="status">Een collega heeft het nummer gewijzigd. Annuleer je wijziging om het actuele nummer te zien.</small>}
+  <button className="button secondary" disabled={busy||conflict}>Nummer opslaan</button>
+  <button type="button" className="kb-link" disabled={busy} onClick={()=>setEdit(null)}>Annuleren</button></>}
+ </form>;
+}
 export function ImportPanel({changed}:{changed:()=>void}){
  const [raw,setRaw]=useState(''),[replace,setReplace]=useState(false),[busy,setBusy]=useState(false),[token,setToken]=useState(''),[rows,setRows]=useState<{type:string;id:string;result:string}[]>([]),[msg,setMsg]=useState('');
  async function run(apply:boolean){setBusy(true);try{const r=await api({action:'import',raw,replaceSeed:replace,...(apply?{token}:{})},true);setRows(r.report);setToken(apply?'':r.token);setMsg(apply?'Import voltooid. Conflicten zijn overgeslagen.':'Controleer de vergelijking voordat je importeert.');if(apply)changed();}catch(e){setMsg((e as Error).message);setToken('');}finally{setBusy(false);}}

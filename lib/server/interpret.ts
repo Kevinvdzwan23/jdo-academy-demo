@@ -9,7 +9,7 @@ export type LanguageTurn={
 };
 
 export async function interpret(c:Conversation,text:string,kb:Knowledge[],settings:Settings,languageHint?:string):Promise<LanguageTurn>{
-  const history=c.messages.filter(m=>m.role==='user'||m.role==='assistant').slice(-6)
+  const history=c.messages.filter(m=>m.role==='user'||m.role==='assistant'||m.role==='human').slice(-6)
     .map(m=>({role:m.role,text:redact(m.text,c.profile).slice(0,600)}));
   const titles=kb.filter(k=>k.status==='Goedgekeurd'&&k.body.trim()).slice(0,180)
     .map(k=>[k.id,k.title.slice(0,140)]);

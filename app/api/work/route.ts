@@ -1,5 +1,5 @@
 import {admin,catalog,chats,cookie,cookieValue,failure,guard,hash,Issue,json,limit,publicChat,readBody,rpc,secret,short,staffFor,supa,uuid,visitor} from '../../../lib/server/supabase.ts';
-import {chatCommand,createChat} from '../../../lib/server/conversations.ts';
+import {chatCommand,createChat,getChat} from '../../../lib/server/conversations.ts';
 import {editCatalog} from '../../../lib/server/catalog.ts';
 import {migration} from '../../../lib/server/migration.ts';
 import {defaults,type Settings} from '../../../lib/settings.ts';
@@ -25,6 +25,9 @@ export async function GET(req:Request){
    conversations:list.map(c=>publicChat(c,!!staff))},200,cookies);
  }catch(e){return failure(e);}
 }
+function firstChatId(owner:string){
+ return [owner.slice(0,8),owner.slice(8,12),'4'+owner.slice(13,16),'a'+owner.slice(17,20),owner.slice(20,32)].join('-');
+}
 export async function POST(req:Request){
  try{
   guard(req);
@@ -48,11 +51,22 @@ export async function POST(req:Request){
   const staff=b.scope==='staff'?await staffFor(req):null;
   const owner=staff?null:visitor(req);
   await limit('writes:all',60,900);await limit('writes:'+ (staff?.id||owner),60,90);
+  if(b.action==='reset'){
+   if(staff)throw new Issue(403,'Alleen de bezoeker kan een nieuwe chat starten.');
+   if(!uuid(b.id))throw new Issue(400,'Ongeldig gesprek.');
+   await getChat(owner,b.id);
+   await limit('new:all',60,50);
+   // Identical resets of the same visitor session return the same fresh session.
+   const token=hash('reset:'+cookie(req,'jdo_visit')+':'+b.id);
+   const nextOwner=hash(token);
+   const active=await createChat(nextOwner,null,firstChatId(nextOwner));
+   return json({active},200,[cookieValue('jdo_visit',token,60*60*24*30)]);
+  }
   if(b.action==='init'){
    if(staff){if(!uuid(b.id))throw new Issue(400,'Ongeldig gesprek.');return json({active:await createChat(null,staff,b.id,b.scenario)});}
    const own=await chats(owner);if(own.length)return json({active:own.at(-1)!.id});
    await limit('new:all',60,50);
-   const h=owner!;const id=[h.slice(0,8),h.slice(8,12),'4'+h.slice(13,16),'a'+h.slice(17,20),h.slice(20,32)].join('-');
+   const id=firstChatId(owner!);
    return json({active:await createChat(owner,null,id)});
   }
   if(['draft','approve','mark','remove','category','settings','ai'].includes(b.action)){

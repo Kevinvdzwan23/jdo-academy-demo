@@ -92,6 +92,7 @@ test('Medewerkerspaneel en klantchat gebruiken dezelfde centrale publicaties, in
   await click(button('Overnemen'));await waitFor(()=>document.querySelector('#agent-reply'));
   await fill(node('#crm-note'),'Een fictieve notitie');await click(button('Notitie opslaan'));await fill(node('#agent-reply'),'Het antwoord van de demo-adviseur.');
   await click(button('Versturen'));await click(button('Taak afronden'));
+  await fill(node('#crm-phone'),'+31 6 12345678');await click(button('Nummer opslaan'));
   await click(button('Toevoegen aan kennisbank'));
   assert.equal(field('Vraag of onderwerp').value,q);assert.match(field('Antwoord').value,/demo-adviseur/);
   assert.match(node('.kb-check').textContent,/Mogelijk tegenstrijdig/);
@@ -106,6 +107,13 @@ test('Medewerkerspaneel en klantchat gebruiken dezelfde centrale publicaties, in
   await flush(()=>root.unmount());await mount();await route('medewerkers');await waitFor(()=>document.querySelector('#crm-note'));
   assert.equal(node('#crm-note').value,'Een fictieve notitie');assert.ok(button('Taak heropenen'));
   assert.match(node('.staff-transcript').textContent,/Een vraag na de overname/);
+  assert.equal(node('#crm-phone').value,'+31 6 12345678');
+  await click(button('Terug naar chatbot'));assert.ok(button('Overnemen'));assert.equal(document.querySelector('#agent-reply'),null);
+  await route('chat');await waitFor(()=>document.querySelector('.chat-messages'));await submitChat('Hoi');
+  assert.match(node('.chat-messages .message-row.assistant:last-of-type .bubble p').textContent,/Welkom/);
+  window.confirm=()=>false;await click(button('Chat resetten'));assert.match(node('.chat-messages').textContent,/demo-adviseur/);
+  window.confirm=()=>true;await click(button('Chat resetten'));await waitFor(()=>document.querySelectorAll('.chat-messages .message-row').length===1);
+  assert.equal(document.querySelectorAll('.chat-messages .message-row.user').length,0);
   await route('settings');assert.equal(field('OpenAI-model').value,'gpt-4.1-nano');assert.equal(node('input[type=range]').value,'0');
   await click(button('Uitloggen'));await waitFor(()=>document.querySelector('input[type=password]'));assert.equal(document.querySelector('.staff-transcript'),null);
 });

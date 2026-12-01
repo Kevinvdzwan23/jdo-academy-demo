@@ -37,12 +37,20 @@ def main(base):
         client.reload()
         client.get_by_role("button", name="Chat openen").click()
         expect(client.locator(".chat-messages")).to_contain_text("browsertest ontvangen")
+        staff.get_by_label("Telefoonnummer").fill("+31 6 12345678")
+        staff.get_by_role("button",name="Nummer opslaan").click()
         staff.locator("#crm-note").fill("Privétest voor de medewerker")
         staff.get_by_role("button", name="Notitie opslaan").click()
         staff.get_by_role("button", name="Taak afronden").click()
         staff.reload()
         expect(staff.locator("#crm-note")).to_have_value("Privétest voor de medewerker")
         expect(staff.get_by_role("button", name="Taak heropenen")).to_be_visible()
+        expect(staff.get_by_label("Telefoonnummer")).to_have_value("+31 6 12345678")
+        staff.get_by_role("button",name="Terug naar chatbot").click()
+        expect(staff.get_by_role("button",name="Overnemen")).to_be_visible()
+        client.get_by_label("Typ je vraag").fill("Hoi")
+        client.get_by_role("button",name="Verstuur bericht").click()
+        expect(client.locator(".chat-messages .message-row.assistant").last).to_contain_text("Waarmee kan ik je helpen")
         state = team.request.get(base + "/api/work?scope=staff").json()
         chat = dict(state["conversations"][-1])
         for key in ["simulated","revision","pendingTurn"]:
@@ -67,6 +75,12 @@ def main(base):
         own = visitor.request.get(base + "/api/work?scope=visitor").json()["conversations"]
         assert len(own)==1 and own[0]["note"]=="" and own[0]["id"]!=chat["id"]
         staff.get_by_role("button", name="Gesprekken",exact=False).first.click()
+        client.once("dialog",lambda dialog:dialog.accept())
+        client.get_by_role("button",name="Chat resetten").click()
+        expect(client.locator(".chat-messages .message-row")).to_have_count(1)
+        client.reload()
+        client.get_by_role("button",name="Chat openen").click()
+        expect(client.locator(".chat-messages .message-row")).to_have_count(1)
         staff.get_by_role("tab", name="Voorbeeld",exact=True).click()
         bar=staff.locator(".insights-bar").nth(1)
         label=bar.get_attribute("aria-label").split(":")[0]

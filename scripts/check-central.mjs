@@ -81,6 +81,38 @@ test('Centrale API met werkelijke PostgreSQL-tabellen en transacties',async t=>{
   await ok(agent,{action:'take',id:otherId});await req;
   assert.equal((await ok(other)).conversations[0].messages.at(-1).role,'system');
  });
+ await t.test('Telefoonnummer, teruggave en een schone bezoekerschat',async()=>{
+  const who=make();await ok(who);
+  const chat=(await ok(who,{action:'init'})).active;
+  const phone='+44 7700 900001';
+  const update={action:'phone',id:chat,previous:'',phone};
+  assert.equal((await call(who,update)).status,403);
+  assert.equal((await call(agent,{...update,phone:'abc'})).status,400);
+  await ok(agent,update);
+  assert.equal((await call(agent,{...update,phone:'0612345678'})).status,409);
+  let c=(await ok(agent)).conversations.find(x=>x.id===chat);assert.equal(c.profile.phone,phone);
+  assert.equal((await ok(who)).conversations[0].profile.phone,undefined);
+  await ok(agent,{...update,previous:phone,phone:''});
+  await ok(agent,update);
+  await ok(who,{action:'send',id:chat,text:'Hoi'});
+  await ok(agent,{action:'take',id:chat});
+  await ok(agent,{action:'reply',id:chat,text:'Je kunt je vraag hier stellen.'});
+  assert.equal((await call(who,{action:'release',id:chat})).status,403);
+  const release={action:'release',id:chat,key:crypto.randomUUID()};
+  await ok(agent,release);await ok(agent,release);
+  c=(await ok(who)).conversations[0];assert.equal(c.handoff,'none');assert.equal(c.messages.filter(m=>m.id===release.key).length,1);
+  await ok(who,{action:'send',id:chat,text:'Hoi'});assert.equal((await ok(who)).conversations[0].messages.at(-1).role,'assistant');
+  await ok(agent,{action:'take',id:chat});await ok(agent,release);assert.equal((await ok(who)).conversations[0].handoff,'human');
+  assert.equal((await call(other,{action:'reset',id:chat})).status,404);
+  assert.equal((await call(agent,{action:'reset',id:chat})).status,403);
+  const cookieBefore={...who.cookies};const fresh=(await ok(who,{action:'reset',id:chat})).active;
+  assert.notEqual(fresh,chat);
+  const retry={scope:'visitor',cookies:cookieBefore};assert.equal((await ok(retry,{action:'reset',id:chat})).active,fresh);
+  const list=(await ok(who)).conversations;assert.deepEqual(list.map(x=>x.id),[fresh]);assert.equal(list[0].messages.length,1);assert.equal(list[0].handoff,'none');
+  assert.equal((await ok(who,{action:'init'})).active,fresh);
+  assert.equal((await call(who,{action:'send',id:chat,text:'Test'})).status,404);
+  c=(await ok(agent)).conversations.find(x=>x.id===chat);assert.equal(c.profile.phone,phone);assert.ok(c.messages.some(m=>m.role==='human'));
+ });
  await t.test('Na onderbreking haalt de bezoeker hetzelfde reeds bewaarde bericht opnieuw op',async()=>{
   const who=make();await ok(who);
   const chat=(await ok(who,{action:'init'})).active;

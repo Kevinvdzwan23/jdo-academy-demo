@@ -59,3 +59,9 @@ De aanvullende proef in **Chromium** gebruikte de productieserver, een bezoekers
 3. Doorloop in je eigen Supabase-project de SQL-installatie, inlog met twee rollen, de importvergelijking en een volledige klantvraag tot en met publicatie. Vergelijk aantallen uit de eigen export met het importverslag.
 4. Kies eerst of de onderwijsdemo online mag. Controleer na een eigen Render-deploy de desktop- en mobiele weergave, de slaapstand en een herstart. Een echte OpenAI-reactie vereist een geactiveerde eigen sleutel en een positief dagmaximum.
 5. WhatsApp Business, externe agenda, e-mail, MailBlue/ActiveCampaign en de automatische 24-uursopvolging zijn nog demonstraties. De eigen Supabase- en Render-accounts zijn bij de oplevering niet gewijzigd.
+
+## Medewerkerschat en klantprofiel · 24 november 2026
+
+De lokale API- en interfacetests controleren de overdracht van medewerker naar chatbot, het opslaan, wissen en wijzigen van een telefoonnummer en het opnieuw starten van de bezoekerschat. Een nieuwe chat krijgt een eigen bezoekerssessie. Na verversen is alleen het nieuwe gesprek in de klantweergave zichtbaar. Het team behoudt toegang tot het eerdere gesprek. Nieuwe telefoonnummers staan in het bestaande profielveld in PostgreSQL. Oudere profielen mogen dit veld missen.
+
+Controleer na publicatie op Render met een testbezoeker en een apart medewerkersaccount de knop voor teruggave, één nieuw klantbericht, het wijzigen van een fictief telefoonnummer en het resetten van de chat. De automatische tests gebruiken een lokale database en bootsen de externe AI na.

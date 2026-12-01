@@ -19,7 +19,7 @@ export async function createChat(owner:string|null,staff:Staff|null,id:string,sc
 export async function getChat(owner:string|null,id:string){const c=(await chats(owner,id))[0];if(!c)throw new Issue(404,'Gesprek niet beschikbaar.');return c;}
 export async function chatCommand(owner:string|null,staff:Staff|null,b:Command) {
  if(!uuid(b.id)||!uuid(b.key))throw new Issue(400,'Ongeldig gesprek of verzoek.');const id=b.id,key=b.key;
- const agentActions=['take','reply','note','task','follow'];
+ const agentActions=['take','release','phone','reply','note','task','follow'];
  if(agentActions.includes(String(b.action))&&!staff)throw new Issue(403,'Medewerker vereist.');
  if(staff && !agentActions.includes(String(b.action)) && !(await getChat(null,id)).simulated)throw new Issue(403,'Dit is een bezoekersgesprek. Gebruik het medewerkerspaneel om te antwoorden.');
  if(b.action==='send')return send(owner,id,key,short(b.text,1500));
@@ -30,6 +30,21 @@ export async function chatCommand(owner:string|null,staff:Staff|null,b:Command) 
   switch(b.action){
    case 'handoff': if(c.handoff!=='none')return; c.handoff='waiting';c.taskDone=false;c.stage=c.booking?'Advies gepland':'Opvolgen';c.pending=null;add('system','Persoonlijke hulp gevraagd. Het team ziet de gespreksgeschiedenis.');break;
    case 'take': if(c.handoff==='human')return;c.handoff='human';c.pending=null;c.owner=staff!.name;c.stage=c.booking?'Advies gepland':'Opvolgen';add('system','Een medewerker neemt het gesprek over. Automatische antwoorden zijn gepauzeerd.');break;
+   case 'release': {
+     if(c.messages.some(m=>m.id===key)||c.handoff==='none')return;
+     if(c.handoff!=='human')throw new Issue(409,'Neem het gesprek eerst over.');
+     c.handoff='none';c.pending=null;c.owner='Nog niet toegewezen';c.stage=c.booking?'Advies gepland':'In gesprek';
+     added.push({...message('system','De chatbot helpt je weer bij je volgende bericht.',c.channel),id:key});
+     break;
+   }
+   case 'phone': {
+     const phone=short(b.phone,32,true);
+     if(phone && (!/^\+?[\d\s().-]+$/.test(phone) || !/^\d{6,15}$/.test(phone.replace(/\D/g,''))))throw new Issue(400,'Vul een geldig telefoonnummer in, eventueel met landcode.');
+     const current=c.profile.phone??'';
+     if(current===phone)return;
+     if(current!==b.previous)throw new Issue(409,'Een collega heeft het telefoonnummer gewijzigd. Controleer het nieuwe nummer.');
+     c.profile={...c.profile,phone};break;
+   }
    case 'reply': if(c.handoff!=='human')throw new Issue(409,'Neem dit gesprek eerst over.');add('human',short(b.text,1500),staff!.name);break;
    case 'note': {const next=short(b.text,2000,true);if(c.note===next)return;if(c.note!==b.previous)throw new Issue(409,'Een collega wijzigde de notitie. Vergelijk beide teksten.');c.note=next;break;}
    case 'task': if(typeof b.done!=='boolean'||c.handoff!=='human')throw new Issue(409,'Deze taak is niet beschikbaar.');c.taskDone=b.done;break;

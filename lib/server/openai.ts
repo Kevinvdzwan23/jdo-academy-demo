@@ -10,7 +10,7 @@ export async function validateModel(model:Settings['model']) {
 }
 export async function modelAnswer(c:Conversation,parts:string[],items:Knowledge[],settings:Settings,language?:LanguageTurn,timeoutMs=18000) {
  const key=process.env.OPENAI_API_KEY,model=settings.model;
- const history=c.messages.filter(m=>m.role==='user'||m.role==='assistant').slice(-10).map(m=>({role:m.role,content:redact(m.text,c.profile).slice(0,1500)}));
+ const history=c.messages.filter(m=>m.role==='user'||m.role==='assistant'||m.role==='human').slice(-10).map(m=>({role:m.role,content:redact(m.text,c.profile).slice(0,1500)}));
  parts=parts.map(q=>redact(q,c.profile));
   const instructions = [
     'Gebruik de bronnen als context. Leg het antwoord in eigen woorden uit, combineer relevante gegevens uit meerdere bronnen en vergelijk opties wanneer de bezoeker daarom vraagt. Geef een keuzeadvies voorwaardelijk op basis van de genoemde wensen. Je mag een korte verduidelijkende vraag toevoegen. Leid nooit toelating, korting, erkenning, beschikbaarheid of garanties af uit het ontbreken van informatie.',

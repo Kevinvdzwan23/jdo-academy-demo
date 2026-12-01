@@ -17,7 +17,7 @@ function isConversation(x: unknown): x is Conversation {
   return record(x) && strings(x,['id','stage','owner','booking','note']) &&
     ['none','waiting','human'].includes(String(x.handoff)) && ['website','whatsapp'].includes(String(x.channel)) &&
     typeof x.taskDone === 'boolean' && typeof x.followedUp === 'boolean' &&
-    record(x.profile) && strings(x.profile,['name','email','interest','format','availability','experience','concern']) &&
+    record(x.profile) && (x.profile.phone===undefined || typeof x.profile.phone==='string') && strings(x.profile,['name','email','interest','format','availability','experience','concern']) &&
     Array.isArray(x.messages) && x.messages.every(m=>record(m) && strings(m,['id','text','time']) &&
       (m.source===undefined || typeof m.source==='string') && (m.feedback===undefined || m.feedback==='up' || m.feedback==='down') &&
       ['user','assistant','human','system'].includes(String(m.role)) && ['website','whatsapp'].includes(String(m.channel)));
