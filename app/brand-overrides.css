@@ -21,4 +21,14 @@ body{color:#191b1e;font-family:'Inter',Arial,sans-serif}button:focus-visible,a:f
 @media(max-height:600px) and (min-width:601px){.chat-widget{bottom:10px;right:90px;height:calc(100dvh - 20px);max-width:calc(100vw - 105px)}.widget-header{padding:10px 16px}.chat-widget .chat-actions{padding-top:7px}.chat-widget .quick-replies{padding-bottom:7px}.widget-bottom{padding-bottom:7px}}
 @media(max-height:600px) and (max-width:600px){.chat-widget{bottom:8px;right:8px;width:calc(100% - 16px);height:calc(100dvh - 16px);max-width:none;z-index:40}.widget-header{padding:9px 15px}.chat-widget .channel-tabs{padding:6px 12px}.chat-widget .quick-replies{padding-bottom:7px}.chat-widget .chat-actions{padding-top:7px}.widget-bottom{padding-bottom:7px}.chat-widget .chat-composer{margin-bottom:7px}}
 
-.phone-field input{width:100%;min-width:0;padding:8px 10px;border:1px solid var(--border);border-radius:8px;background:white;font:inherit;color:inherit}.phone-field{margin-bottom:14px}
+.detail-profile .phone-field{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:baseline;gap:6px 12px}
+.phone-field label{font-size:11px;color:#91816e}
+.phone-field input{width:100%;min-width:0;padding:2px 3px;border:1px solid transparent;border-radius:4px;text-align:right;font:inherit;font-size:11px;color:#51483c;background:transparent}
+.phone-field input::placeholder{color:#51483c;opacity:1}
+.phone-field input:hover,.phone-field input:focus{border-color:#cfc4b7;background:white}
+.phone-field button,.phone-field small{grid-column:1/-1}
+@media(max-width:767px){
+ .detail-profile .profile-email,.detail-profile .phone-field,.detail-profile .phone-field+div{grid-column:1/-1}
+ .detail-profile .profile-email,.detail-profile .phone-field+div{flex-direction:row}
+ .phone-field input{font-size:16px}
+}

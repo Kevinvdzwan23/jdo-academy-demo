@@ -18,7 +18,7 @@ export function PhoneEditor({value,save}:{value:string;save:(text:string,base:st
  const [edit,setEdit]=useState<{text:string;base:string}|null>(null);
  const [busy,setBusy]=useState(false);
  const conflict=edit!==null && edit.base!==value;
- return <form className="notes-field phone-field" onSubmit={async e=>{
+ return <form className="phone-field" onSubmit={async e=>{
    e.preventDefault();if(!edit||conflict||busy)return;
    setBusy(true);try{await save(edit.text,edit.base);setEdit(null);toast.success('Telefoonnummer opgeslagen.');}
    catch(err){toast.error((err as Error).message);}finally{setBusy(false);}

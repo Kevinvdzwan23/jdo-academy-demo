@@ -111,6 +111,12 @@ test('Medewerkerspaneel en klantchat gebruiken dezelfde centrale publicaties, in
   await click(button('Terug naar chatbot'));assert.ok(button('Overnemen'));assert.equal(document.querySelector('#agent-reply'),null);
   await route('chat');await waitFor(()=>document.querySelector('.chat-messages'));await submitChat('Hoi');
   assert.match(node('.chat-messages .message-row.assistant:last-of-type .bubble p').textContent,/Welkom/);
+  await submitChat('Mijn telefoonnummer is 0105033874');
+  await waitFor(()=>document.querySelector('.chat-messages')?.textContent.includes('telefoonnummer genoteerd'));
+  await route('medewerkers');await waitFor(()=>document.querySelector('#crm-phone')?.value==='0105033874');
+  const phoneRow=node('#crm-phone').closest('form');
+  assert.match(phoneRow.previousElementSibling.textContent,/E-mail/);assert.match(phoneRow.nextElementSibling.textContent,/Status/);
+  await route('chat');await waitFor(()=>document.querySelector('.chat-messages'));
   window.confirm=()=>false;await click(button('Chat resetten'));assert.match(node('.chat-messages').textContent,/demo-adviseur/);
   window.confirm=()=>true;await click(button('Chat resetten'));await waitFor(()=>document.querySelectorAll('.chat-messages .message-row').length===1);
   assert.equal(document.querySelectorAll('.chat-messages .message-row.user').length,0);

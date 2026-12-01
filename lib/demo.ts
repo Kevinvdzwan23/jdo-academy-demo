@@ -1,3 +1,4 @@
+import { sharedPhone } from './visitor-contact.ts';
 import { compose, normalize, retrieve, type Knowledge } from './knowledge.ts';
 import { defaults, type Settings } from './settings.ts';
 export type { Knowledge } from './knowledge.ts';
@@ -51,6 +52,7 @@ export function extractProfile(text:string,prior:Profile):Profile {
  else if(/heb ervaring|ben kapper|ben visagist/.test(t))p.experience='Heeft ervaring';
  const name=text.match(/(?:ik heet|mijn naam is|noem me)\s+([\p{L}][\p{L}'-]*(?:\s+(?:van|de|der)\s+[\p{L}'-]+)?)/iu);
  if(name)p.name=name[1];
+ const shared=sharedPhone(text);if(shared)p.phone=shared.number;
  const email=text.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i);if(email)p.email=email[0];
  if(/te duur|budget|termijn|twijfel|betalen/.test(t))p.concern='Vragen over kosten of betaling';
  if(/visum|visa/.test(t))p.concern='Vraag over visum';
@@ -71,6 +73,11 @@ export function replyFor(text: string, c: Conversation, kb: Knowledge[], setting
   if (/^(wat weet je|samenvatting|herinner je|wat zei ik)/.test(value)) return reply(summary({...c,profile}),'Gesprekscontext');
   if (/^(bedankt|dankjewel|dank je)( wel)?$/.test(value)) return reply(settings.style==='Zakelijk'?'Graag gedaan.':'Graag gedaan!','Vaste regels');
   if (/^(hallo|hoi|hi|hey|goedemorgen|goedemiddag|goedenavond)$/.test(value)) return reply(settings.style==='Zakelijk'?'Welkom. Waarmee kan ik u helpen?':'Hoi! Waarmee kan ik je helpen?', 'Vaste regels');
+  if (/^(?:ik weet (?:nog |eigenlijk |echt )?(?:niet (?:goed )?waar ik moet beginnen|niet wat ik wil)|waar (?:kan|moet) ik beginnen|kun (?:je|jij) (?:me|mij) helpen|kunt u (?:me|mij) helpen)[?!. ]*$/i.test(text.trim())) {
+    return reply(settings.style==='Zakelijk'?'Wat zou u het liefst willen leren? Dan kijken we samen waar u kunt beginnen.':'Wat zou je het liefst willen leren? Dan kijken we samen waar je kunt beginnen.', 'Gespreksreactie');
+  }
+  if (/^(?:ok[eé]?|oké|goed|helemaal goed|prima|top|duidelijk|helemaal duidelijk)[!. ]*$/i.test(text.trim()))return reply(settings.style==='Zakelijk'?'Prima. Heeft u nog een vraag?':'Prima! Heb je nog een vraag?', 'Gespreksreactie');
+  if (/^(?:tot ziens|doei|fijne dag|tot later)[!. ]*$/i.test(text.trim()))return reply('Fijne dag!', 'Gespreksreactie');
   if (!text.includes('?') && !result.matches.length && !/\b(wat|hoe|kan|welke|wanneer|waar|waarom|kost|kosten|prijs|betaling|betalen)\b/.test(value)) {
     if (profile.interest && !profile.format && /hair|make[ -]?up|visagie/.test(value)) return reply('Je hebt interesse in '+profile.interest.toLowerCase()+'. Wil je online leren of zou je ook fysieke lessen willen volgen?', 'Opleidingskeuze');
     if (/ik heet|mijn naam is|noem me|@/.test(text.toLowerCase())) return reply('Dank je. Je gegevens staan in het demo-klantprofiel. Waar kan ik je verder mee helpen?', 'Klantprofiel');

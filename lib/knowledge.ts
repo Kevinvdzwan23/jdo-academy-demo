@@ -1,3 +1,4 @@
+import {sharedPhone} from './visitor-contact.ts';
 import type { Conversation } from './demo.ts';
 import type { Settings } from './settings.ts';
 
@@ -159,6 +160,8 @@ export function approve(all: Knowledge[], id: string, checked: boolean): Knowled
   return [published, ...all.filter(k=>k.id!==item.id && k.id!==published.id)];
 }
 export function redact(text: string, profile?: Conversation['profile']) {
+  const supplied = sharedPhone(text);
+  if (supplied) text = text.split(supplied.number).join('[telefoon]');
   const phone = profile?.phone?.trim();
   let s = (phone ? text.split(phone).join('[telefoon]') : text).replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi,'[e-mail]')
     .replace(/\b[A-Z]{2}\d{2}(?:\s?[A-Z0-9]){10,30}\b/gi,'[rekeningnummer]')

@@ -5,7 +5,7 @@ import {fixture,sandboxEnv} from './test-database.mjs';
 import {GET,POST} from '../app/api/work/route.ts';
 import {defaults} from '../lib/settings.ts';
 import {knowledge,createConversation,message} from '../lib/demo.ts';
-import {proposal,categories} from '../lib/knowledge.ts';
+import {redact,proposal,categories} from '../lib/knowledge.ts';
 import {modelAnswer} from '../lib/server/openai.ts';
 
 test('Centrale API met werkelijke PostgreSQL-tabellen en transacties',async t=>{
@@ -112,6 +112,25 @@ test('Centrale API met werkelijke PostgreSQL-tabellen en transacties',async t=>{
   assert.equal((await ok(who,{action:'init'})).active,fresh);
   assert.equal((await call(who,{action:'send',id:chat,text:'Test'})).status,404);
   c=(await ok(agent)).conversations.find(x=>x.id===chat);assert.equal(c.profile.phone,phone);assert.ok(c.messages.some(m=>m.role==='human'));
+ });
+ await t.test('Bezoeker deelt contactgegevens, stelt ook een vraag en behoudt overname',async()=>{
+  const who=make();await ok(who);
+  const chat=(await ok(who,{action:'init'})).active;
+  const send=text=>ok(who,{action:'send',id:chat,text});
+  const read=async()=>(await ok(agent)).conversations.find(c=>c.id===chat);
+  await send('Mijn telefoonnummer is 0105033874');
+  let c=await read();
+  assert.equal(c.profile.phone,'0105033874');assert.match(c.messages.at(-1).text,/telefoonnummer genoteerd/i);
+  await send('Mijn telefoonnummer is 06 12345678 en wat is de prijs van een privéjet?');
+  c=await read();assert.equal(c.profile.phone,'06 12345678');
+  assert.match(c.messages.at(-1).text,/telefoonnummer genoteerd/i);
+  assert.match(c.messages.at(-1).text,/bevestigd|ontbreekt/i);
+  await ok(agent,{action:'take',id:chat});
+  await send('My phone number is +44 7700 900001');
+  await send('Mijn ordernummer is 12345678.');
+  c=await read();assert.equal(c.profile.phone,'+44 7700 900001');assert.equal(c.messages.at(-2).role,'user');
+  assert.equal(c.messages.at(-1).role,'user');assert.equal(c.handoff,'human');
+  assert.equal(redact('My phone number is +44 7700 900001',{phone:'0123456789'}),'My phone number is [telefoon]');
  });
  await t.test('Na onderbreking haalt de bezoeker hetzelfde reeds bewaarde bericht opnieuw op',async()=>{
   const who=make();await ok(who);
@@ -226,7 +245,7 @@ test('Meertalige bezoeker gebruikt dezelfde goedgekeurde bronnen en behoudt taal
  assert.equal(englishRules(question,[{...hair,status:'Verouderd'}]),offlineEnglish);
  assert.equal(englishRules(question,[{...hair,body:hair.body+' Correctie.'}]),offlineEnglish);
 
- Object.assign(process.env,{OPENAI_API_KEY:'mock',OPENAI_DAILY_LIMIT:'50'});await save(true);
+ Object.assign(process.env,{OPENAI_API_KEY:'mock',OPENAI_DAILY_LIMIT:'75'});await save(true);
  const network=fetch.bind(globalThis);
  let target='en',kind='question',translated='Welke opties zijn er voor hairstyling?',answer='For Hairstyling you can choose Online Guided, Hybrid, Immersion or Discover.',missing='That has not been confirmed.',transfer='I have passed your question to our team.',acknowledgement='Yes, you can ask in English.',evidence=true;
  let failOneTranslation=false;
@@ -242,7 +261,7 @@ test('Meertalige bezoeker gebruikt dezelfde goedgekeurde bronnen en behoudt taal
      assert(!input.titles && !input.bronnen);
      assert.equal(typeof input.question,'string');
      if(input.hint)assert.equal(input.hint,target);
-     if(!allowClaims)assert(input.support?.length && !input.support.join(' ').includes('guaranteed job'));
+     if(!allowClaims && !input.conversation)assert(input.support?.length && !input.support.join(' ').includes('guaranteed job'));
      const wrongOnce=failOneTranslation;failOneTranslation=false;
      payload={supported:allowClaims,language:target,text:!allowClaims?'':wrongEveryAnswer||wrongOnce?wrong:input.draft===wrong?answer:input.draft};
    }else if(body.text.format.name==='language_turn'){
@@ -258,6 +277,19 @@ test('Meertalige bezoeker gebruikt dezelfde goedgekeurde bronnen en behoudt taal
    }
    return Response.json({output:[{type:'message',content:[{type:'output_text',text:JSON.stringify(payload)}]}]});
  });
+ const initialRequests=requests;
+ assert.match(await ask('Ik weet niet waar ik moet beginnen.'),/het liefst willen leren/);
+ assert.match(await ask('Mijn telefoonnummer is 0105033874'),/telefoonnummer genoteerd/);
+ assert.match(await ask('My phone number is +44 7700 900001'),/noted your phone number/);
+ assert.equal(requests,initialRequests);
+ kind='conversation';translated='Ik weet niet waar ik moet beginnen.';
+ const languageAcknowledgement=acknowledgement;
+ acknowledgement='What would you most like to learn?';
+ assert.equal(await ask('I feel a bit lost picking a direction.'),acknowledgement);
+ assert.equal((await getChat(owner,id)).messages.at(-1).source,'AI · gespreksreactie');
+ acknowledgement='JDO guarantees every student a job.';allowClaims=false;
+ assert.equal(await ask('I feel a bit lost picking a direction.'),missing);
+ allowClaims=true;acknowledgement=languageAcknowledgement;translated='Welke opties zijn er voor hairstyling?';
  kind='language';assert.equal(await ask('Can i ask the questions in english?'),acknowledgement);
  kind='question';assert.equal(await ask(question),answer);
  const freeQuestion='Which hairstyling pathways can I choose from?';

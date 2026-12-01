@@ -1,3 +1,4 @@
+import {sharedPhone,validPhone,contactThanks} from '../visitor-contact.ts';
 import {createConversation,message,replyFor,summary,scenarios,type Conversation,type Message} from '../demo.ts';
 import {localize,TranslationFormatError} from './localize.ts';
 import {aiCandidates,redact} from '../knowledge.ts';
@@ -39,7 +40,7 @@ export async function chatCommand(owner:string|null,staff:Staff|null,b:Command) 
    }
    case 'phone': {
      const phone=short(b.phone,32,true);
-     if(phone && (!/^\+?[\d\s().-]+$/.test(phone) || !/^\d{6,15}$/.test(phone.replace(/\D/g,''))))throw new Issue(400,'Vul een geldig telefoonnummer in, eventueel met landcode.');
+     if(phone && !validPhone(phone))throw new Issue(400,'Vul een geldig telefoonnummer in, eventueel met landcode.');
      const current=c.profile.phone??'';
      if(current===phone)return;
      if(current!==b.previous)throw new Issue(409,'Een collega heeft het telefoonnummer gewijzigd. Controleer het nieuwe nummer.');
@@ -73,7 +74,7 @@ async function send(owner:string|null,id:string,key:string,text:string){
   }else if(c.pending)throw new Issue(409,'Wacht op het vorige antwoord of haal het opnieuw op.');
   const existing=c.messages.some(m=>m.id===key);
   const r=replyFor(text,c,cat.kb,opts);
-  const msg={...message('user',text,c.channel),id:key};c.profile=r.profile;
+  const msg={...message('user',text,c.channel),id:key};if(!existing)c.profile=r.profile;
   c.stage=c.booking?'Advies gepland':c.handoff==='none'?'In gesprek':'Opvolgen';
   c.pending=c.handoff==='none'?{id:key,at:Date.now()}:null;
   const res=await write(owner,c,c.revision,existing?[]:[msg],existing?'resume:'+key+':'+c.revision:key,c.pending);
@@ -83,6 +84,8 @@ async function send(owner:string|null,id:string,key:string,text:string){
  if(!saved)throw new Issue(409,'Gesprek is gewijzigd. Probeer opnieuw.');
  if(saved.handoff!=='none')return;
  const previous={...saved,messages:saved.messages.filter(m=>m.id!==key)};
+ const contact=sharedPhone(text);
+ if(contact?.rest)text=contact.rest;
  const r=replyFor(text,previous,cat.kb,opts);
  let answer=r.text,source=r.source,handoff=r.handoff;
  const start=Date.now();
@@ -107,8 +110,15 @@ async function send(owner:string|null,id:string,key:string,text:string){
      if(handoff==='waiting')answer+=' Your question has been passed to the JDO team.';
    }
  };
- fallback();
- if(opts.aiEnabled&&process.env.OPENAI_API_KEY&&(interpretTurn||r.useKnowledge)){
+ const phoneOnly=contact && !contact.rest && !originalTransfer;
+ const simpleDutch=r.source==='Gespreksreactie' && (!priorLanguage || priorLanguage==='nl' || !/^ok[!. ]*$/i.test(text.trim()));
+ if(phoneOnly){
+   language=contact.language;
+   answer=contactThanks(language,opts.style==='Zakelijk');source='Klantprofiel';handoff='none';
+ }else if(simpleDutch){
+   language='nl';handoff='none';
+ }else fallback();
+ if(!phoneOnly && !simpleDutch && opts.aiEnabled&&process.env.OPENAI_API_KEY&&(interpretTurn||r.useKnowledge)){
    const budget=async()=>{
      const cap=Number(process.env.OPENAI_DAILY_LIMIT??0);
      if(!Number.isSafeInteger(cap)||cap<1)throw new Issue(429,'AI-limiet bereikt.');
@@ -119,6 +129,7 @@ async function send(owner:string|null,id:string,key:string,text:string){
    let stage='taalherkenning';
    let detectedLanguage:string|undefined;
    let support:string[]|undefined;
+   let general=false;
    try{
      if(interpretTurn){
        await budget();
@@ -132,7 +143,8 @@ async function send(owner:string|null,id:string,key:string,text:string){
      const transfer=turn?.transfer??'Ik heb je vraag klaargezet voor een medewerker.';
      if(turn?.intent==='handoff'||originalTransfer||(localized.handoff==='waiting'&&localized.handled&&!localized.useKnowledge)){
        answer=transfer;handoff='waiting';
-     }else if(turn && ['language','greeting','thanks'].includes(turn.intent)){
+     }else if(turn && ['language','greeting','thanks','conversation'].includes(turn.intent)){
+       general=turn.intent==='conversation';
        answer=turn.acknowledgement.trim()||turn.missing;handoff='none';
      }else{
        const query=turn?.question??text;
@@ -152,10 +164,10 @@ async function send(owner:string|null,id:string,key:string,text:string){
      }
      // Verify uncertain language decisions separately from the Dutch sources.
      let refused=false;
-     if(support || (turn && hint!=='nl')){
+     if(support || general || (turn && hint!=='nl')){
        rendering=true;
        stage='vertaling';
-       const input={question:redact(text,saved.profile),draft:answer,hint:turn?hint:'nl',previous:priorLanguage,support};
+       const input={question:redact(text,saved.profile),draft:answer,hint:turn?hint:'nl',previous:priorLanguage,support,conversation:general};
        const render=async(correction?:string)=>{
          if(Date.now()-start>30000)throw new Issue(503,'Taalcontrole tijdelijk niet beschikbaar.');
          await budget();
@@ -175,7 +187,7 @@ async function send(owner:string|null,id:string,key:string,text:string){
          if(handoff==='waiting')answer+=' '+transfer;
        }
      }
-     source=refused?'AI · onvoldoende broninformatie':'AI · JDO-kennisbank';
+     source=refused?'AI · onvoldoende broninformatie':general?'AI · gespreksreactie':'AI · JDO-kennisbank';
    }catch(error){
      const reason=error instanceof Issue?'HTTP '+error.status:error instanceof TranslationFormatError?'ongeldige vertaling':error instanceof Error && /^Translation HTTP [0-9]{3}$/.test(error.message)?error.message:error instanceof Error?error.name:'onbekend';
      console.warn('[JDO chat]',stage,reason);
@@ -198,6 +210,9 @@ async function send(owner:string|null,id:string,key:string,text:string){
    answer=language==='en'?englishRules(text,cat.kb):offlineMessage(language);
    source='Vaste regels · taalcorrectie';
    if(handoff==='waiting' && language==='en')answer+=' Your request has been passed to the JDO team.';
+ }
+ if(contact?.rest && ['nl','en'].includes(language??contact.language)){
+   answer=contactThanks(language??contact.language,opts.style==='Zakelijk')+' '+answer;
  }
  await new Promise(resolve=>setTimeout(resolve,Math.max(0,opts.delay*1000-(Date.now()-start))));
  for(let i=0;i<5;i++){
