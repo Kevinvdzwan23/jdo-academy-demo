@@ -10,9 +10,23 @@ export function familiarDutch(text:string) {
     && !/[^\p{Script=Latin}\p{Script=Common}\p{Script=Inherited}]/u.test(text);
 }
 
+// English evidence comes from the newest message itself, never from the
+// language of earlier turns. A short question such as "what does it cost?" must
+// be recognised as English even directly after Dutch turns.
+const englishOpener=/^(?:(?:hi|hello|hey)[,! ]+)?(?:what|which|how|when|where|who|why|does|did|could|would|should|do (?:you|i|we|they)|can (?:i|we|you)|is there|are there|am i|i(?:'d|’d| would| want| need| am|'m|’m| have)|please|tell me|thanks|thank you)\b/i;
+const englishStrong=/\b(?:cost|costs|price|prices|does|available|please|would|could|should)\b/i;
+const englishWords=/\b(?:the|and|with|much|many|about|your|you|there|from|this|that|have|course|courses|classes|payment|installments?|discount|fees?|duration)\b/gi;
+export function englishEvidence(text:string) {
+  const t=text.trim();
+  if (!t || familiarDutch(t)) return false;
+  if (/[^\p{Script=Latin}\p{Script=Common}\p{Script=Inherited}]/u.test(t)) return false;
+  if (englishOpener.test(t) || englishStrong.test(t)) return true;
+  return new Set((t.toLowerCase().match(englishWords)??[])).size>=2;
+}
+
 export function englishTurn(text:string,previous?:string) {
   if (familiarDutch(text)) return false;
-  return languageRequest.test(text) || /\b(?:what|which|please|thanks|hello|how|english|can i|can you|courses|options|would like)\b/i.test(text) || previous==='en';
+  return languageRequest.test(text) || englishEvidence(text) || /\b(?:what|which|please|thanks|hello|how|english|can i|can you|courses|options|would like)\b/i.test(text) || previous==='en';
 }
 
 export const offlineEnglish='Multilingual answers are currently unavailable. You can ask in Dutch or request a member of the JDO team.';
@@ -36,7 +50,7 @@ export function answerLanguageHint(text:string,previous?:string):string|undefine
   if(/\b(?:answer|reply|respond|speak|chat|write|parle|réponds|antwoord|reageer|schrijf|praat)\b.{0,30}\b(?:in|en|op)\b/i.test(text))return undefined;
   if(/\b(?:x['’]inhuma|x['’]inhu|għall-|għażliet|kemm jiswa|jekk jogħġbok)\b/iu.test(text))return 'mt';
   if(familiarDutch(text))return 'nl';
-  if(/\b(?:are the|is the|can (?:i|we|you)|do you|do i|how much|tell me|would like|what(?:'s| is| are)|options (?:with|for)|and (?:the|how))\b/i.test(text))return 'en';
+  if(englishEvidence(text)||/\b(?:are the|is the|can (?:i|we|you)|do you|do i|how much|tell me|would like|what(?:'s| is| are)|options (?:with|for)|and (?:the|how))\b/i.test(text))return 'en';
   // A product choice or price follow-up inherits the language already in use.
   if(previous && /^(?:(?:online guided|hybrid[e]?|immersion|discover|hair(?:styling)?|make[ -]?up)(?:\s+(?:please|dan))?|[€?!.\d\s]+)[?!. ]*$/i.test(text.trim()))return previous;
   return undefined;
