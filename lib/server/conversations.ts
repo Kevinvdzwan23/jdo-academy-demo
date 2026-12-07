@@ -175,9 +175,18 @@ async function send(owner:string|null,id:string,key:string,text:string){
          await budget();
          return localize(input,opts.model,Math.max(1,Math.min(15000,47000-(Date.now()-start))),correction);
        };
+       const draftLanguage=turn?.language;
        const rendered=await render().catch(error=>{
          if(!(error instanceof TranslationFormatError))throw error;
          return render(error.message);
+       }).catch(error=>{
+         // The checker accepted every claim, but its rewrite changed a number or
+         // name. The model answer was already written in the visitor's language and
+         // checked against the sources, so use it as is when it is not Dutch.
+         if(error instanceof TranslationFormatError && error.verified && support && draftLanguage
+           && !['nl','af'].includes(draftLanguage.split('-')[0]) && !unexpectedDutch(answer,draftLanguage))
+           return {supported:true,language:draftLanguage,text:answer};
+         throw error;
        });
        language=rendered.language;
        if(rendered.supported){
