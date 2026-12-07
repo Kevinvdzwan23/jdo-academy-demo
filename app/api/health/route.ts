@@ -1,2 +1,7 @@
 export const dynamic='force-dynamic';
-export function GET(){return Response.json({status:'ok'},{headers:{'Cache-Control':'no-store'}});}
+// Render sets RENDER_GIT_COMMIT on every deploy. Exposing it lets the team
+// check which GitHub commit is live (backlog TK01) without a staff login.
+export function GET(){
+  const commit=process.env.RENDER_GIT_COMMIT?.slice(0,12)??null;
+  return Response.json({status:'ok',commit},{headers:{'Cache-Control':'no-store'}});
+}

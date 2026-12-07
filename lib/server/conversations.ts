@@ -68,7 +68,7 @@ async function send(owner:string|null,id:string,key:string,text:string){
   const c=await getChat(owner,id);
   if(c.messages.some(m=>m.id===key)){
    if(c.pending?.id!==key)return;
-   if(Date.now()-c.pending.at<35000)throw new Issue(409,'Dit klantbericht is bewaard. Het antwoord is nog onderweg.');
+   if(Date.now()-c.pending.at<60000)throw new Issue(409,'Dit klantbericht is bewaard. Het antwoord is nog onderweg.');
    text=c.messages.find(m=>m.id===key)!.text;
    // Reclaim an interrupted turn only after its original provider timeout.
   }else if(c.pending)throw new Issue(409,'Wacht op het vorige antwoord of haal het opnieuw op.');
@@ -130,6 +130,7 @@ async function send(owner:string|null,id:string,key:string,text:string){
    let detectedLanguage:string|undefined;
    let support:string[]|undefined;
    let general=false;
+   let reasons:string[]=[];
    try{
      if(interpretTurn){
        await budget();
@@ -156,6 +157,7 @@ async function send(owner:string|null,id:string,key:string,text:string){
          stage='antwoord';
          const result=await modelAnswer(saved,localized.retrieval.parts,items,opts,turn);
          support=result.support.length?result.support:undefined;
+         reasons=result.reasons;
          answer=result.text;handoff=result.incomplete&&opts.handoffOnMissing?'waiting':'none';
        }else{
          answer=turn?.missing??opts.missing;handoff=opts.handoffOnMissing?'waiting':'none';
@@ -169,9 +171,9 @@ async function send(owner:string|null,id:string,key:string,text:string){
        stage='vertaling';
        const input={question:redact(text,saved.profile),draft:answer,hint:turn?hint:'nl',previous:priorLanguage,support,conversation:general};
        const render=async(correction?:string)=>{
-         if(Date.now()-start>30000)throw new Issue(503,'Taalcontrole tijdelijk niet beschikbaar.');
+         if(Date.now()-start>45000)throw new Issue(503,'Taalcontrole tijdelijk niet beschikbaar.');
          await budget();
-         return localize(input,opts.model,Math.max(1,Math.min(10000,32000-(Date.now()-start))),correction);
+         return localize(input,opts.model,Math.max(1,Math.min(15000,47000-(Date.now()-start))),correction);
        };
        const rendered=await render().catch(error=>{
          if(!(error instanceof TranslationFormatError))throw error;
@@ -187,10 +189,11 @@ async function send(owner:string|null,id:string,key:string,text:string){
          if(handoff==='waiting')answer+=' '+transfer;
        }
      }
-     source=refused?'AI · onvoldoende broninformatie':general?'AI · gespreksreactie':'AI · JDO-kennisbank';
+     source=refused?'AI · onvoldoende broninformatie':general?'AI · gespreksreactie':'AI · JDO-kennisbank'+(reasons.length?' · geen antwoord: '+reasons.join(', '):'');
    }catch(error){
      const reason=error instanceof Issue?'HTTP '+error.status:error instanceof TranslationFormatError?'ongeldige vertaling':error instanceof Error && /^Translation HTTP [0-9]{3}$/.test(error.message)?error.message:error instanceof Error?error.name:'onbekend';
-     console.warn('[JDO chat]',stage,reason);
+     const detail=error instanceof Issue?reason+' '+error.message:reason;
+     console.warn('[JDO chat]',stage,detail);
      if(rendering){
        // Retain the observed visitor language on failure, not a possibly wrong
        // classification derived from the Dutch search text.
@@ -202,7 +205,8 @@ async function send(owner:string|null,id:string,key:string,text:string){
        answer=turn.unavailable;handoff=opts.handoffOnMissing?'waiting':'none';
        if(handoff==='waiting')answer+=' '+turn.transfer;
      }
-     source='Vaste regels · AI tijdelijk niet beschikbaar';
+     // Show the failing step so testers can tell a timeout from a provider error.
+     source='Vaste regels · AI tijdelijk niet beschikbaar ('+stage+': '+detail+')';
    }
  }
  // Also guard missing-information notices, acknowledgements and provider errors.

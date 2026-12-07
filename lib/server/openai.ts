@@ -14,7 +14,7 @@ export async function validateModel(model:Settings['model']) {
 function canonicalNumber(n:string){
  return /^\d{1,3}(?:[.,]\d{3})+$/.test(n)?n.replace(/[.,]/g,''):n.replace(',','.');
 }
-export async function modelAnswer(c:Conversation,parts:string[],items:Knowledge[],settings:Settings,language?:LanguageTurn,timeoutMs=18000) {
+export async function modelAnswer(c:Conversation,parts:string[],items:Knowledge[],settings:Settings,language?:LanguageTurn,timeoutMs=20000) {
  const key=process.env.OPENAI_API_KEY,model=settings.model;
  const history=c.messages.filter(m=>m.role==='user'||m.role==='assistant'||m.role==='human').slice(-10).map(m=>({role:m.role,content:redact(m.text,c.profile).slice(0,1500)}));
  parts=parts.map(q=>redact(q,c.profile));
@@ -37,31 +37,37 @@ export async function modelAnswer(c:Conversation,parts:string[],items:Knowledge[
     }
   }}}};
   const input = JSON.stringify({target_language:language?.language??'nl',visitor_question:history.filter(m=>m.role==='user').at(-1)?.content,vragen:parts.map((vraag,part)=>({part,vraag})),geschiedenis:history,bronnen:sources});
-  const response=await fetch('https://api.openai.com/v1/responses',{method:'POST',headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},body:JSON.stringify({model,instructions,input,text:{format:{type:'json_schema',name:'bronselectie',strict:true,schema}},max_output_tokens:450,temperature:0.1,store:false}),signal:AbortSignal.timeout(timeoutMs)});
+  const response=await fetch('https://api.openai.com/v1/responses',{method:'POST',headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},body:JSON.stringify({model,instructions,input,text:{format:{type:'json_schema',name:'bronselectie',strict:true,schema}},max_output_tokens:1500,temperature:0.1,store:false}),signal:AbortSignal.timeout(timeoutMs)});
   if(!response.ok)throw new Issue(response.status===429?429:502,response.status===429?'OpenAI meldt een limiet. Controleer je API-tegoed of probeer later.':response.status===401?'De API-key wordt niet geaccepteerd.':'OpenAI kon nu geen antwoord geven.');
   const data=await response.json() as {output?:{type:string;content?:{type:string;text?:string}[]}[]};
   const text=(data.output??[]).filter(o=>o.type==='message').flatMap(o=>o.content??[]).filter(c=>c.type==='output_text').map(c=>c.text??'').join('\n').trim();
   if(!text)throw new Issue(502,'Er is geen antwoord ontvangen.');
-  const selection: unknown = JSON.parse(text);
+  // A cut-off response (output limit reached) is not valid JSON.
+  let selection: unknown;
+  try { selection=JSON.parse(text); } catch { throw new Issue(502,'Afgebroken bronselectie.'); }
   if(!selection || typeof selection!=='object' || !('selections' in selection) || !Array.isArray(selection.selections)) throw new Issue(502,'Onleesbare bronselectie.');
   const answers = new Map<number,string>();
   const seen = new Set<number>();
   const cited=new Map<string,string>();
+  // Why a part got no answer; logged and shown in the source label for staff.
+  const reasons:string[]=[];
+  const squash=(s:string)=>s.replace(/\s+/g,' ').trim();
   for (const row of selection.selections) {
     if (!row || !Number.isInteger(row.part) || row.part<0 || row.part>=parts.length || seen.has(row.part) ||
         typeof row.answer!=='string' || !Array.isArray(row.evidence)) throw new Issue(502,'Ongeldig antwoordformaat.');
     seen.add(row.part);
     const answer=row.answer.trim();
-    if(!answer || !row.evidence.length)continue;
+    if(!answer || !row.evidence.length){reasons.push('geen bron');continue;}
     const quotes:string[]=[];
     const titles:string[]=[];
     for(const entry of row.evidence){
       const source=items.find(k=>k.id===entry?.id && k.status==='Goedgekeurd');
-      if(!source || typeof entry.quote!=='string' || !entry.quote.trim() || !source.body.includes(entry.quote.trim())) break;
-      quotes.push(entry.quote.trim());
+      // Compare quotes with collapsed whitespace: the model may rewrap spaces.
+      if(!source || typeof entry.quote!=='string' || !entry.quote.trim() || !squash(source.body).includes(squash(entry.quote))) break;
+      quotes.push(squash(entry.quote));
       titles.push(source.title);
     }
-    if(quotes.length!==row.evidence.length)continue;
+    if(quotes.length!==row.evidence.length){reasons.push('citaat niet in bron');continue;}
     const numbers=(s:string)=>s.replace(/\p{Nd}/gu,digit=>{
       let n=digit.codePointAt(0)!;
       const end=n;
@@ -69,10 +75,14 @@ export async function modelAnswer(c:Conversation,parts:string[],items:Knowledge[
       return String((end-n)%10);
     }).match(/\d+(?:[.,]\d+)*/g)?.map(canonicalNumber)??[];
     const proof=quotes.join(' ');
-    const supportedNumbers=new Set(numbers(proof));
-    if (/[€$£]|\b(?:euro|dollar|pond)\b/i.test(answer) && !/[€$£]|\b(?:euro|dollar|pond)\b/i.test(proof))continue;
+    // Numbers must come from the cited approved sources (the full text, not
+    // only the shortest quote), so a correct amount is not lost on a short quote.
+    const citedText=[proof,...row.evidence.map((e:{id:string})=>items.find(k=>k.id===e.id)!.body)].join(' ');
+    const supportedNumbers=new Set(numbers(citedText));
+    if (/[€$£]|\b(?:euro|dollar|pond)\b/i.test(answer) && !/[€$£]|\b(?:euro|dollar|pond)\b/i.test(citedText)){reasons.push('valuta niet in bron');continue;}
     const context=history.filter(m=>m.role==='user').slice(-2).map(m=>m.content).join(' ');
-    if(numbers(answer).some(n=>!supportedNumbers.has(n)) || !durationFits(parts[row.part],answer,context,titles.join(' ')) || (language && !durationFits(parts[row.part],proof,language.question,titles.join(' '))))continue;
+    if(numbers(answer).some(n=>!supportedNumbers.has(n))){reasons.push('getal niet in bron');continue;}
+    if(!durationFits(parts[row.part],answer,context,titles.join(' ')) || (language && !durationFits(parts[row.part],proof,language.question,titles.join(' ')))){reasons.push('duur past niet');continue;}
     answers.set(row.part,answer);
     // Keep the complete cited passages so an independent check can see conditions
     // or exceptions omitted from the short quote selected by the author.
@@ -84,5 +94,6 @@ export async function modelAnswer(c:Conversation,parts:string[],items:Knowledge[
   const missing=parts.filter((_,i)=>!answers.has(i));
   const paragraphs=[...new Set(parts.map((_,i)=>answers.get(i)).filter((a):a is string=>!!a))];
   if(missing.length || !paragraphs.length)paragraphs.push(language?language.missing:(paragraphs.length?'Over “'+missing.join(' / ').slice(0,220)+'”: ':'')+settings.missing);
-  return {text:paragraphs.join('\n\n'),incomplete:missing.length>0,support:[...cited.values()]};
+  if(missing.length)console.warn('[JDO chat] geen antwoord:',reasons.join(', ')||'geen selectie');
+  return {text:paragraphs.join('\n\n'),incomplete:missing.length>0,support:[...cited.values()],reasons:missing.length?[...new Set(reasons.length?reasons:['geen selectie'])]:[]};
 }
