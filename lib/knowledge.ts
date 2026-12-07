@@ -42,8 +42,16 @@ const facts = new Set([...synonyms.map(([k]) => k), 'begeleiding', 'parkeren', '
 const broad = new Set(['opleiding','leerweg','online','guided','hybride','immersion','make','up','hair','jdo','academy','demo']);
 const tracks = ['online guided','hybride','immersion','hair','make up'];
 function scopes(s: string) {
-  const t = ' ' + normalize(s).replace(/\bonline\b(?! guided| leeromgeving)/g, 'online guided') + ' ';
+  // Official names are "Hybrid" and "Hairstyling"; map them onto the track words.
+  const t = ' ' + normalize(s).replace(/\bonline\b(?! guided| leeromgeving)/g, 'online guided')
+    .replace(/\bhybrid\b/g, 'hybride').replace(/\bhairstyl\w*\b/g, 'hair').replace(/\bmakeup\b/g, 'make up') + ' ';
   return tracks.filter(w => t.includes(' ' + w + ' '));
+}
+// An item about "Make-up of Hairstyling" covers both subjects, so it is not
+// specific to the subject the visitor did not mention.
+function partialTracks(itemScope: string[], scope: string[]) {
+  const both = itemScope.includes('hair') && itemScope.includes('make up');
+  return itemScope.filter(w => !scope.includes(w) && !(both && (w === 'hair' || w === 'make up')));
 }
 // An amount of time answers a duration question only for the same activity.
 const durationText = /\b(?:\d+(?:[.,]\d+)?|half|kwartier|een)\s*(?:min(?:uut|uten)?|uur|uren|dagen|weken|maanden|jaar)\b/i;
@@ -79,7 +87,7 @@ export function searchKnowledge(query: string, kb: Knowledge[], context = '') {
     const itemScope = scopes(key);
     const differentTrack = (group: string[]) => group.some(w=>scope.includes(w)) && group.some(w=>itemScope.includes(w)) && !group.some(w=>scope.includes(w) && itemScope.includes(w));
     const foreign = differentTrack(tracks.slice(0,3)) || differentTrack(tracks.slice(3));
-    const partialScope = itemScope.length > 0 && itemScope.some(w=>!scope.includes(w));
+    const partialScope = partialTracks(itemScope, scope).length > 0;
     const exact = normalize(k.title) === normalize(query);
     const factsInSource = tokens(k.title+' '+k.body);
     const fitsQuestion = durationFits(query,k.body,context,k.title);

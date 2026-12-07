@@ -28,7 +28,7 @@ export async function interpret(c:Conversation,text:string,kb:Knowledge[],settin
   const input=JSON.stringify({text:redact(text,c.profile),previousLanguage:c.profile.replyLanguage,targetLanguageHint:languageHint,history,titles,
     missing:settings.missing,unavailable:'De meertalige assistent is tijdelijk niet beschikbaar. Probeer het later opnieuw of vraag een medewerker.',transfer:'Ik heb je vraag klaargezet voor een medewerker.'});
   const res=await fetch('https://api.openai.com/v1/responses',{method:'POST',headers:{Authorization:'Bearer '+process.env.OPENAI_API_KEY,'Content-Type':'application/json'},
-    body:JSON.stringify({model:settings.model,instructions,input,store:false,max_output_tokens:1100,temperature:0.1,text:{format:{type:'json_schema',name:'language_turn',strict:true,schema}}}),signal:AbortSignal.timeout(9500)});
+    body:JSON.stringify({model:settings.model,instructions,input,store:false,max_output_tokens:1100,temperature:0.1,text:{format:{type:'json_schema',name:'language_turn',strict:true,schema}}}),signal:AbortSignal.timeout(15000)});
   if(!res.ok)throw new Issue(502,'Taalherkenning tijdelijk niet beschikbaar.');
   const data=await res.json();
   const content=data.output?.flatMap((m:{content?:{type:string;text?:string}[]})=>m.content??[]).find((x:{type:string})=>x.type==='output_text')?.text;
