@@ -32,9 +32,16 @@ export async function interpret(c:Conversation,text:string,kb:Knowledge[],settin
   if(!res.ok)throw new Issue(502,'Taalherkenning tijdelijk niet beschikbaar.');
   const data=await res.json();
   const content=data.output?.flatMap((m:{content?:{type:string;text?:string}[]})=>m.content??[]).find((x:{type:string})=>x.type==='output_text')?.text;
-  const t=JSON.parse(content??'null');
-  if(!t||!intent.includes(t.intent)||typeof t.language!=='string'||!(/^[a-z]{2,3}(?:-[A-Z0-9]{2,8})*$/i.test(t.language))
-    ||!['question','acknowledgement','missing','unavailable','transfer'].every(k=>typeof t[k]==='string'&&t[k].length<=2200)
-    ||!t.missing.trim()||!t.unavailable.trim()||!t.transfer.trim()||(t.intent==='question'&&!t.question.trim())||!Array.isArray(t.ids))throw new Issue(502,'Onvolledige taalherkenning.');
+  let t;
+  try { t=JSON.parse(content??'null'); } catch { throw new Issue(502,'Afgebroken taalherkenning.'); }
+  if(!t||!intent.includes(t.intent))throw new Issue(502,'Onvolledige taalherkenning (intentie).');
+  if(typeof t.language!=='string'||!(/^[a-z]{2,3}(?:-[A-Z0-9]{2,8})*$/i.test(t.language)))throw new Issue(502,'Onvolledige taalherkenning (taal).');
+  if(!['question','acknowledgement','missing','unavailable','transfer'].every(k=>typeof t[k]==='string'&&t[k].length<=2200)||!Array.isArray(t.ids))throw new Issue(502,'Onvolledige taalherkenning (velden).');
+  // For a Dutch turn the model often leaves the "translations" empty because
+  // there is nothing to translate. Fall back to the supplied Dutch texts; for
+  // other languages the later language guard still replaces Dutch text.
+  const original=JSON.parse(input) as {missing:string;unavailable:string;transfer:string};
+  for(const k of ['missing','unavailable','transfer'] as const)if(!t[k].trim())t[k]=original[k];
+  if(t.intent==='question'&&!t.question.trim())t.question=redact(text,c.profile);
   return {...t,ids:t.ids.filter((id:unknown)=>typeof id==='string').slice(0,8)};
 }
