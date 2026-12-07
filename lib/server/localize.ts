@@ -2,7 +2,9 @@ import type {Settings} from '../settings.ts';
 import {unexpectedDutch} from '../chat-language.ts';
 
 type Input={question:string;draft:string;hint?:string;previous?:string;support?:string[];conversation?:boolean};
-export class TranslationFormatError extends Error {}
+// verified: the checker accepted every claim (supported=true), only the
+// rendering of the text failed the format checks.
+export class TranslationFormatError extends Error { verified:boolean; constructor(message:string, verified=false){ super(message); this.verified=verified; } }
 
 function literals(text:string){
   return (text.match(/https?:\/\/[^\s]+|[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}|\d+(?:[.,:]\d+)*|[€$£%]|\b(?:Online Guided|Hybrid|Immersion|Discover)\b/gi)??[]).map(s=>s.toLowerCase().replace(/[.!?]$/,'')).sort();
@@ -36,6 +38,6 @@ export async function localize(input:Input,model:Settings['model'],timeout:numbe
   if(!tag||(input.hint&&tag.split('-')[0]!==input.hint.toLowerCase().split('-')[0]))throw new TranslationFormatError('Unexpected target language');
   if(!result.supported)return {supported:false,language:tag,text:''};
   if(!result.text.trim()||
-    unexpectedDutch(result.text,tag)||JSON.stringify(literals(input.draft))!==JSON.stringify(literals(result.text)))throw new TranslationFormatError('Wrong language or changed literals');
+    unexpectedDutch(result.text,tag)||JSON.stringify(literals(input.draft))!==JSON.stringify(literals(result.text)))throw new TranslationFormatError('Wrong language or changed literals',true);
   return {supported:true,language:tag,text:result.text.trim()};
 }
