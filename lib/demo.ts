@@ -47,7 +47,11 @@ export function stamp(m:Pick<Message,'time'|'at'>,mode:'time'|'full'|'short'='ti
   const time=d.toLocaleTimeString('nl-NL',{hour:'2-digit',minute:'2-digit',timeZone:tz});
   if(mode==='time')return time;
   const today=day(d)===day(new Date());
-  if(mode==='short')return today?time:d.toLocaleDateString('nl-NL',{day:'numeric',month:'short',timeZone:tz});
+  // Inbox: always show the day, so it is clear when the last message arrived.
+  if(mode==='short'){
+    const yesterday=day(d)===day(new Date(Date.now()-86400000));
+    return (today?'Vandaag':yesterday?'Gisteren':d.toLocaleDateString('nl-NL',{day:'numeric',month:'short',timeZone:tz}))+' '+time;
+  }
   const sameYear=d.toLocaleDateString('nl-NL',{year:'numeric',timeZone:tz})===new Date().toLocaleDateString('nl-NL',{year:'numeric',timeZone:tz});
   return (today?'Vandaag':d.toLocaleDateString('nl-NL',{weekday:'short',day:'numeric',month:'short',...(sameYear?{}:{year:'numeric'}),timeZone:tz}))+' · '+time;
 }
