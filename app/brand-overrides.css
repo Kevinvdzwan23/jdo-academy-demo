@@ -32,3 +32,5 @@ body{color:#191b1e;font-family:'Inter',Arial,sans-serif}button:focus-visible,a:f
  .detail-profile .profile-email,.detail-profile .phone-field+div{flex-direction:row}
  .phone-field input{font-size:16px}
 }
+/* Visitor feedback and answer source in the staff transcript (US12). */
+.staff-feedback{display:inline-flex;align-items:center;gap:5px;margin-top:6px;font-size:10px;color:#466d54}.staff-source{display:block;margin-top:4px;font-size:9px;color:#9c9182;overflow-wrap:anywhere}
