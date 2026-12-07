@@ -8,6 +8,12 @@ export async function validateModel(model:Settings['model']) {
    const test=await fetch('https://api.openai.com/v1/models/'+model,{headers:{Authorization:`Bearer ${key}`},signal:AbortSignal.timeout(15000)});
    if(!test.ok)throw new Issue(test.status===401?401:502,test.status===401?'De API-key wordt niet geaccepteerd door OpenAI.':test.status===404?'Dit API-project heeft geen toegang tot het gebruikte model.':'Verbinding niet gelukt. Controleer je API-rechten en probeer opnieuw.');
 }
+// Compare amounts by value, not by notation: "€ 1.950" (Dutch) and "€1,950"
+// (English) are the same amount, as are "3,5" and "3.5". Groups of exactly
+// three digits after a separator are thousands; any other separator is decimal.
+function canonicalNumber(n:string){
+ return /^\d{1,3}(?:[.,]\d{3})+$/.test(n)?n.replace(/[.,]/g,''):n.replace(',','.');
+}
 export async function modelAnswer(c:Conversation,parts:string[],items:Knowledge[],settings:Settings,language?:LanguageTurn,timeoutMs=18000) {
  const key=process.env.OPENAI_API_KEY,model=settings.model;
  const history=c.messages.filter(m=>m.role==='user'||m.role==='assistant'||m.role==='human').slice(-10).map(m=>({role:m.role,content:redact(m.text,c.profile).slice(0,1500)}));
@@ -61,7 +67,7 @@ export async function modelAnswer(c:Conversation,parts:string[],items:Knowledge[
       const end=n;
       while(n>0&&/\p{Nd}/u.test(String.fromCodePoint(n-1)))n--;
       return String((end-n)%10);
-    }).match(/\d+(?:[.,]\d+)*/g)??[];
+    }).match(/\d+(?:[.,]\d+)*/g)?.map(canonicalNumber)??[];
     const proof=quotes.join(' ');
     const supportedNumbers=new Set(numbers(proof));
     if (/[€$£]|\b(?:euro|dollar|pond)\b/i.test(answer) && !/[€$£]|\b(?:euro|dollar|pond)\b/i.test(proof))continue;
