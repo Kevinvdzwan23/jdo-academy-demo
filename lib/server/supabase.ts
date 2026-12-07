@@ -35,7 +35,7 @@ export function json(v:unknown,status=200,cookies:string[]=[]){const res=Respons
 export function failure(e:unknown){return e instanceof Issue?json({error:e.message},e.status):json({error:'De wijziging kon niet worden bevestigd. Vernieuw het overzicht en probeer opnieuw.'},503);}
 function config(service:boolean) {
  const url=process.env.SUPABASE_URL?.replace(/\/$/,'');const key=service?process.env.SUPABASE_SECRET_KEY:process.env.SUPABASE_PUBLISHABLE_KEY;
- if(!url || !key)throw new Issue(503,'Supabase is nog niet ingesteld. Volg INSTALLATIE.md.');
+ if(!url || !key)throw new Issue(503,'Supabase is nog niet ingesteld. Zet SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY en SUPABASE_SECRET_KEY in de omgeving.');
  const u=new URL(url);if(u.protocol!=='https:' && !['localhost','127.0.0.1'].includes(u.hostname))throw new Issue(503,'Supabase vereist HTTPS.');
  return {url,key};
 }
