@@ -1,0 +1,17 @@
+# Afhankelijkheden en build
+node_modules/
+.next/
+out/
+build/
+*.tsbuildinfo
+
+# Lokale geheimen: nooit committen
+.env
+.env.*
+!.env.example
+
+# Logs en systeembestanden
+*.log
+.DS_Store
+Thumbs.db
+.vercel
