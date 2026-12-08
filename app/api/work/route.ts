@@ -22,8 +22,14 @@ export async function GET(req:Request){
   return json({staff,configured:Boolean(process.env.OPENAI_API_KEY),version:cat.version,
    kb:cat.kb,categories:cat.categories,
    settings:staff?opts:{...defaults,delay:opts.delay,model:opts.model,aiEnabled:opts.aiEnabled,welcome:opts.welcome},
-   conversations:list.map(c=>publicChat(c,!!staff))},200,cookies);
+   // A chat is created as soon as a visitor opens the site. Staff only see it
+   // once the visitor (or a colleague) has actually written something.
+   conversations:(staff?list.filter(started):list).map(c=>publicChat(c,!!staff))},200,cookies);
  }catch(e){return failure(e);}
+}
+function started(c:{messages:{role:string}[];booking?:string;handoff?:string;note?:string;profile?:{phone?:string;email?:string;name?:string}}){
+ return c.messages.some(m=>m.role==='user'||m.role==='human')||!!c.booking||(c.handoff!==undefined&&c.handoff!=='none')
+  ||!!c.note||!!c.profile?.phone||!!c.profile?.email||!!c.profile?.name;
 }
 function firstChatId(owner:string){
  return [owner.slice(0,8),owner.slice(8,12),'4'+owner.slice(13,16),'a'+owner.slice(17,20),owner.slice(20,32)].join('-');
