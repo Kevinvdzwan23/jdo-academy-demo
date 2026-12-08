@@ -1,4 +1,4 @@
-import {sharedPhone,validPhone,contactThanks} from '../visitor-contact.ts';
+import {sharedPhone,validPhone,validEmail,contactThanks} from '../visitor-contact.ts';
 import {createConversation,message,replyFor,summary,scenarios,type Conversation,type Message} from '../demo.ts';
 import {localize,TranslationFormatError} from './localize.ts';
 import {aiCandidates,redact} from '../knowledge.ts';
@@ -52,7 +52,7 @@ export async function chatCommand(owner:string|null,staff:Staff|null,b:Command) 
    case 'follow': if(c.followedUp||c.booking||c.handoff!=='none')return;c.followedUp=true;c.stage='Opvolgen';add('system','Demotijd vooruitgezet: 24 uur later.');add('assistant','Heb je nog vragen over de opleiding? Ik help je graag verder.','Voorbeeld van een vervolgbericht');break;
    case 'channel': if(b.channel!=='website'&&b.channel!=='whatsapp')throw new Issue(400,'Onbekend kanaal.');c.channel=b.channel;
     if(c.channel==='whatsapp'&&!c.messages.some(m=>m.channel==='whatsapp')){add('system','Gesprek voortgezet in de WhatsApp-demo.');add('user','Ik wil mijn gesprek voortzetten.');add(c.handoff==='none'?'assistant':'system',c.handoff==='none'?'Welkom terug! '+summary(c):'Je verzoek om persoonlijke hulp is meegenomen.','Gesprekscontext');}break;
-   case 'book': {const name=short(b.name,60),email=short(b.email,120),slot=short(b.slot,80);if(!/^\S+@\S+\.\S+$/.test(email)||!['Dinsdag · 10:00','Dinsdag · 14:30','Donderdag · 11:00'].includes(slot))throw new Issue(400,'Controleer het e-mailadres en tijdslot.');
+   case 'book': {const name=short(b.name,60),email=short(b.email,120),slot=short(b.slot,80);if(!validEmail(email)||!['Dinsdag · 10:00','Dinsdag · 14:30','Donderdag · 11:00'].includes(slot))throw new Issue(400,'Controleer het e-mailadres en tijdslot.');
     c.booking=slot;c.profile={...c.profile,name,email};c.stage='Advies gepland';add('system','Voorbeeldafspraak gekozen: '+slot+', voor '+name+'. Er wordt geen echte afspraak of bevestigingsmail verstuurd.');break;}
    case 'vote': if(!c.messages.some(m=>m.id===b.messageId&&m.role==='assistant')||!['up','down'].includes(String(b.feedback)))throw new Issue(400,'Ongeldige feedback.');feedback={id:b.messageId,value:b.feedback};break;
    default:throw new Issue(400,'Onbekende gespreksactie.');
