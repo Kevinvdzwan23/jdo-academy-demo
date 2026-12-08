@@ -1,4 +1,4 @@
-import { sharedPhone } from './visitor-contact.ts';
+import { sharedPhone, validEmail } from './visitor-contact.ts';
 import { compose, normalize, retrieve, type Knowledge } from './knowledge.ts';
 import { defaults, type Settings } from './settings.ts';
 export type { Knowledge } from './knowledge.ts';
@@ -71,7 +71,7 @@ export function extractProfile(text:string,prior:Profile):Profile {
  const name=text.match(/(?:ik heet|mijn naam is|noem me)\s+([\p{L}][\p{L}'-]*(?:\s+(?:van|de|der)\s+[\p{L}'-]+)?)/iu);
  if(name)p.name=name[1];
  const shared=sharedPhone(text);if(shared)p.phone=shared.number;
- const email=text.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i);if(email)p.email=email[0];
+ const email=text.match(/[A-Z0-9._%+-]+@(?:[A-Z0-9-]+\.)+[A-Z]{2,}/i);if(email&&validEmail(email[0]))p.email=email[0];
  if(/te duur|budget|termijn|twijfel|betalen/.test(t))p.concern='Vragen over kosten of betaling';
  if(/visum|visa/.test(t))p.concern='Vraag over visum';
  return p;
