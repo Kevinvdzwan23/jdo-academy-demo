@@ -110,7 +110,9 @@ async function send(owner:string|null,id:string,key:string,text:string){
      if(handoff==='waiting')answer+=' Your question has been passed to the JDO team.';
    }
  };
- const phoneOnly=contact && !contact.rest && !originalTransfer;
+ // The fixed thank-you exists in Dutch and English; in other languages the
+ // number is still saved and the AI writes the reply.
+ const phoneOnly=contact && !contact.rest && !originalTransfer && ['nl','en'].includes(contact.language);
  const simpleDutch=r.source==='Gespreksreactie' && (!priorLanguage || priorLanguage==='nl' || !/^ok[!. ]*$/i.test(text.trim()));
  if(phoneOnly){
    language=contact.language;
