@@ -88,12 +88,15 @@ export async function modelAnswer(c:Conversation,parts:string[],items:Knowledge[
     }
     if(!valid.length){reasons.push('citaat niet in bron');continue;}
     row.evidence=valid;
+    // Digits from any script count; a (no-break) space between groups of three
+    // digits, as in French "3 990", is a thousands separator, not two numbers.
     const numbers=(s:string)=>s.replace(/\p{Nd}/gu,digit=>{
       let n=digit.codePointAt(0)!;
       const end=n;
       while(n>0&&/\p{Nd}/u.test(String.fromCodePoint(n-1)))n--;
       return String((end-n)%10);
-    }).match(/\d+(?:[.,]\d+)*/g)?.map(canonicalNumber)??[];
+    }).replace(/\b(\d{1,3})((?:[ \u00A0\u202F]\d{3})+)\b/g,(_,head:string,tail:string)=>head+tail.replace(/[ \u00A0\u202F]/g,''))
+      .match(/\d+(?:[.,]\d+)*/g)?.map(canonicalNumber)??[];
     const proof=quotes.join(' ');
     // Numbers must come from the cited approved sources (the full text, not
     // only the shortest quote), so a correct amount is not lost on a short quote.
