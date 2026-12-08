@@ -71,14 +71,23 @@ export async function modelAnswer(c:Conversation,parts:string[],items:Knowledge[
     if(!answer || !row.evidence.length){reasons.push('geen bron');continue;}
     const quotes:string[]=[];
     const titles:string[]=[];
+    // Keep only evidence whose quote really occurs in an approved source. In
+    // another language the model sometimes translates one quote; that entry is
+    // dropped instead of the whole answer. Numbers are then checked against the
+    // remaining sources only, and the independent check still reviews the claims.
+    const valid:{id:string;quote:string}[]=[];
     for(const entry of row.evidence){
       const source=items.find(k=>k.id===entry?.id && k.status==='Goedgekeurd');
-      // Compare quotes with collapsed whitespace: the model may rewrap spaces.
-      if(!source || typeof entry.quote!=='string' || !entry.quote.trim() || !quoted(entry.quote,source)) break;
+      if(!source || typeof entry.quote!=='string' || !entry.quote.trim() || !quoted(entry.quote,source)){
+        console.warn('[JDO chat] citaat niet in bron:',String(entry?.id).slice(0,40),String(entry?.quote).slice(0,80));
+        continue;
+      }
+      valid.push(entry);
       quotes.push(squash(entry.quote));
       titles.push(source.title);
     }
-    if(quotes.length!==row.evidence.length){reasons.push('citaat niet in bron');continue;}
+    if(!valid.length){reasons.push('citaat niet in bron');continue;}
+    row.evidence=valid;
     const numbers=(s:string)=>s.replace(/\p{Nd}/gu,digit=>{
       let n=digit.codePointAt(0)!;
       const end=n;
